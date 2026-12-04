@@ -66,7 +66,12 @@ int	main(int argc, char **argv)
 		{"grid", QVariant::fromValue(static_cast<QObject *>(&bridge))}});
 	view.setSource(QUrl("qrc:/gridview/Main.qml"));
 	if (view.status() != QQuickView::Ready)
+	{
+		for (const QQmlError &e : view.errors())
+			std::fprintf(stderr, "gridview-window: %s\n",
+				e.toString().toUtf8().constData());
 		return (1);
+	}
 	make_overlay(&view);
 	bridge.set_view(&view);
 	/* 4. a line on the socket is a command */

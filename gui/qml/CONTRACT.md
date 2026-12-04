@@ -8,7 +8,9 @@ The look: colours, radii, opacity, easing, the animation itself.
 
 ## Publishes
 `Main.qml` (the root of the overlay; needs the `grid` property, see
-gui/bridge/CONTRACT.md) and `Tile.qml` (one workspace's tile).
+gui/bridge/CONTRACT.md), `Tile.qml` (one workspace's tile) and
+`WindowThumb.qml` (one window in a tile), `SoftShadow.qml` (a shadow drawn
+by `gui/shaders/shadow.frag`); `gui/shaders/gloss.frag` is kde_simplegrid's.
 
 ## Uses
 The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
@@ -23,6 +25,19 @@ The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
   there; two digits pick row then column; the first digit waits 1.5 s.
 - **B5** Hovering a tile selects it; a click on a window focuses it, on a
   tile goes there, outside every tile closes.
+- **B6** Dragging a window: it follows the pointer, its tile closes the gap,
+  the tile under it shows where it would land (core/spread B8) and the
+  window shrinks to that size; let go there, it moves (sway re-tiles) and
+  glides into its new place. A sticky window can't land anywhere; let go
+  over its own tile or nowhere, it glides back.
+- **B7** Dragging a tile by its empty space carries a shrunken copy; let go
+  over another tile, all its windows (sticky ones aside) move there.
+- **B8** Hovering a tile tilts it toward the pointer in 3D (7 degrees at
+  most), lifts it with a deeper shadow and lights it with a dithered gloss
+  under the pointer; the hovered window lifts a little, comes to the front
+  and shows its title. Nothing tilts or lifts during a drag. One hover for
+  the whole grid (Main's pointerArea); shaders need a GPU (the software
+  renderer in the tests leaves shadows and gloss out).
 
 ## Rules here
 - Layout, look, animation, input and timers only (APP-3). A decision goes in

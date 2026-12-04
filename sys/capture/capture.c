@@ -445,7 +445,23 @@ static void	on_buffer_size(void *data,
 	job->height = height;
 }
 
-/* XRGB is preferred: the window's alpha only matters at its corners */
+/* the formats we read, best first: no alpha is preferred (the window's
+** alpha only matters at its corners), then blue-first, the order QImage
+** and the PPM writer started with. sway's pixman renderer offers XRGB;
+** its GPU renderer only XBGR (seen 2026-12-04, gles2) */
+static int32_t	format_rank(uint32_t format)
+{
+	if (format == WL_SHM_FORMAT_XRGB8888)
+		return (4);
+	if (format == WL_SHM_FORMAT_ARGB8888)
+		return (3);
+	if (format == WL_SHM_FORMAT_XBGR8888)
+		return (2);
+	if (format == WL_SHM_FORMAT_ABGR8888)
+		return (1);
+	return (0);
+}
+
 static void	on_shm_format(void *data,
 				struct ext_image_copy_capture_session_v1 *session,
 				uint32_t format)
@@ -454,8 +470,8 @@ static void	on_shm_format(void *data,
 
 	(void)session;
 	job = data;
-	if (format == WL_SHM_FORMAT_XRGB8888
-		|| (format == WL_SHM_FORMAT_ARGB8888 && !job->has_format))
+	if (format_rank(format) > (job->has_format ? format_rank(job->format)
+			: 0))
 	{
 		job->format = format;
 		job->has_format = true;
@@ -503,7 +519,10 @@ static void	on_session_done(void *data,
 	frame->height = (int32_t)job->height;
 	frame->stride = frame->width * 4;
 	frame->format = job->format;
-	frame->has_alpha = job->format == WL_SHM_FORMAT_ARGB8888;
+	frame->has_alpha = job->format == WL_SHM_FORMAT_ARGB8888
+		|| job->format == WL_SHM_FORMAT_ABGR8888;
+	frame->is_red_first = job->format == WL_SHM_FORMAT_XBGR8888
+		|| job->format == WL_SHM_FORMAT_ABGR8888;
 	frame->size = (size_t)frame->stride * (size_t)frame->height;
 	fd = memfd_create("gridview-frame", MFD_CLOEXEC);
 	if (fd < 0)

@@ -34,6 +34,13 @@ void	ThumbProvider::set_all(const QHash<qint64, QImage> &images)
 	m_images = images;
 }
 
+void	ThumbProvider::set_some(const QHash<qint64, QImage> &images)
+{
+	QMutexLocker	lock(&m_lock);
+
+	m_images.insert(images);
+}
+
 void	ThumbProvider::clear()
 {
 	QMutexLocker	lock(&m_lock);

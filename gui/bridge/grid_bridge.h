@@ -7,9 +7,11 @@
 # include <QElapsedTimer>
 # include <QObject>
 # include <QUrl>
+# include <QList>
 # include <QVariantList>
 
 # include <memory>
+# include <mutex>
 
 extern "C"
 {
@@ -38,6 +40,7 @@ class GridBridge : public QObject
 	Q_PROPERTY(qreal areaX READ areaX NOTIFY layoutChanged)
 	Q_PROPERTY(qreal areaY READ areaY NOTIFY layoutChanged)
 	Q_PROPERTY(QVariantList tiles READ tiles NOTIFY layoutChanged)
+	Q_PROPERTY(QVariantMap thumbs READ thumbs NOTIFY thumbsChanged)
 	Q_PROPERTY(QColor bgColor READ bgColor NOTIFY layoutChanged)
 	Q_PROPERTY(QUrl bgImage READ bgImage NOTIFY layoutChanged)
 	Q_PROPERTY(int bgMode READ bgMode NOTIFY layoutChanged)
@@ -63,6 +66,7 @@ public:
 	qreal			areaX() const { return (m_area.x); }
 	qreal			areaY() const { return (m_area.y); }
 	QVariantList	tiles() const { return (m_tiles); }
+	QVariantMap		thumbs() const { return (m_thumb_urls); }
 	QColor			bgColor() const { return (m_bg_color); }
 	QUrl			bgImage() const { return (m_bg_image); }
 	int				bgMode() const { return (m_bg_mode); }
@@ -78,12 +82,16 @@ public:
 	Q_INVOKABLE bool	digit(int n);
 	Q_INVOKABLE void	forgetDigit();
 	Q_INVOKABLE void	activateSelected();
+	Q_INVOKABLE QVariantMap	dragLayout(int index, qint64 conId, int over);
+	Q_INVOKABLE void	moveWindow(qint64 conId, int to);
+	Q_INVOKABLE void	moveTile(int from, int to);
 
 signals:
 	void	shownChanged();
 	void	layoutChanged();
 	void	selectedIndexChanged();
 	void	quitRequested();
+	void	thumbsChanged();
 
 private:
 	enum e_state
@@ -99,6 +107,11 @@ private:
 	void	show_on(const QString &output);
 	void	set_shown(bool is_shown);
 	void	send_sway(const QString &command);
+	void	build_tiles();
+	int		find_window(qint64 con_id) const;
+	void	refresh(const QByteArray &command, QList<qint64> moved);
+	void	recapture(QList<qint64> moved);
+	void	take_thumbs(const QHash<qint64, QImage> &images);
 
 	t_settings		m_settings;
 	ThumbProvider	*m_thumbs;
@@ -119,6 +132,9 @@ private:
 	int				m_bg_mode;
 	QString			m_output;
 	QElapsedTimer	m_clock;
+	std::shared_ptr<s_open>	m_open;
+	QVariantMap		m_thumb_urls;
+	std::mutex		m_capture_lock;
 	bool			m_is_tracing;
 };
 

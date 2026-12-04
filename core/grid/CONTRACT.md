@@ -39,3 +39,6 @@ Only the `t_grid` and the pending row the caller passes in.
   `PICK_NONE` (a second digit also clears the row); 0 is never a pick.
 - **B7** When `count` is less than `columns * rows`, the missing tiles are
   never placed or picked.
+- **B8** `grid_wrap` gives the neighbouring workspace, edges wrapping round
+  (left of 1 is 5, up from 2 is 22 on 5x5); a workspace outside the grid
+  counts as 1.

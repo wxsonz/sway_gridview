@@ -193,6 +193,7 @@ static void	read_window(t_walk *walk, int32_t node, bool is_floating)
 	win->is_floating = is_floating;
 	win->is_focused = is_true(json, json_get(json, node, "focused"));
 	win->is_visible = is_true(json, json_get(json, node, "visible"));
+	win->is_sticky = is_true(json, json_get(json, node, "sticky"));
 	/* 3. what it is: app_id, or an Xwayland window's class */
 	at = json_get(json, node, "app_id");
 	if (at < 0 || json->tokens[at].kind != JSON_STRING)

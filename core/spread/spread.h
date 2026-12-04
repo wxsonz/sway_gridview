@@ -55,8 +55,17 @@ typedef struct s_tile_layout
 	int32_t	stack_count;
 }	t_tile_layout;
 
+/* a window held over a tile: window is its index in tree.windows (-1:
+** none), to the workspace it is over (0: none) */
+typedef struct s_drag
+{
+	int32_t	window;
+	int32_t	to;
+}	t_drag;
+
 void	spread_tile(const t_tree *tree, int32_t workspace,
-			const t_spread_look *look, t_tile_layout *layout);
+			const t_spread_look *look, const t_drag *drag,
+			t_tile_layout *layout);
 void	spread_layout(const t_spread_input *input, t_spread_output *output);
 
 #endif

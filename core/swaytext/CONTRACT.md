@@ -49,6 +49,12 @@ Only the structs and buffers the caller passes in.
   handled; a comment line or another block (`bar { ... }`) is skipped.
 - **B10** A reply with one `"success": false` gives `ERR_REFUSED`.
 - **B11** A command that doesn't fit `cap` gives `ERR_NO_SPACE`.
+- **B12** A window's `sticky` is read into `is_sticky`.
+- **B14** `swaytext_take(7)` moves the focused window to 7 and follows it.
+- **B13** `swaytext_move_tile` moves every window of one workspace, sticky
+  ones left out, as one line of `; `-joined moves; nothing to move (or the
+  same workspace) gives `ERR_NOT_FOUND`; too long for `cap`, `ERR_NO_SPACE`
+  and an empty line.
 
 ## Limits
 `get_config` returns sway's main config file only, so a `bg` in an

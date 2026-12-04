@@ -54,6 +54,24 @@ check "B5 not one flat colour" '[ $(tail -c +20 "$HSWAY_DIR/two.ppm" | od -An -t
 # swaystate B3
 "$GRIDVIEW" move "$one" 99 2>/dev/null; check "B6 move to 99: 2" '[ $? -eq 2 ]'
 
+# B8 (workspace 2 holds two, and one more for the count)
+hsway_window three 2
+swaymsg -q 'workspace number 1'
+"$GRIDVIEW" move-tile 2 8
+check "B8 exit 0" '[ $? -eq 0 ]'
+check "B8 both on 8" '"$GRIDVIEW" layout | sed -n 8p | grep -q "windows 2"'
+check "B8 none left on 2" '"$GRIDVIEW" layout | sed -n 2p | grep -q "windows 0"'
+"$GRIDVIEW" move-tile 3 9 2>/dev/null; check "B8 empty: 1" '[ $? -eq 1 ]'
+
+# B9 (sway-grid's verbs)
+swaymsg -q 'workspace number 1'
+"$GRIDVIEW" go left
+check "B9 go left from 1: 5" '[ "$("$GRIDVIEW" where)" = "row 1 col 5" ]'
+hsway_window carry 5
+"$GRIDVIEW" move down
+check "B9 move down: on 10" '[ "$("$GRIDVIEW" where)" = "row 2 col 5" ] && "$GRIDVIEW" layout | sed -n 10p | grep -q "windows 1"'
+"$GRIDVIEW" go sideways 2>/dev/null; check "B9 bad way: 2" '[ $? -eq 2 ]'
+
 # B7
 GRIDVIEW_WINDOW=/x/gridview-window "$GRIDVIEW" toggle --rows 3
 check "B7 spawn recorded" 'grep -q "^spawn: /x/gridview-window --rows 3$" "$GRIDVIEW_RECORD"'

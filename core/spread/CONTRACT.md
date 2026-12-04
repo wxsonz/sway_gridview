@@ -7,7 +7,7 @@ Say where each window of a workspace sits inside its tile.
 Only the `t_tile_layout` the caller passes in.
 
 ## Publishes
-- `spread_tile(&tree, workspace, &look, &layout)`: the windows of one
+- `spread_tile(&tree, workspace, &look, &drag, &layout)`: the windows of one
   workspace as a miniature of the screen (`look.tile_w` x `look.tile_h`,
   inset by `padding_px`, room for an icon under it); stacked windows spread
   out. Tile-local px.
@@ -35,6 +35,10 @@ Only the `t_tile_layout` the caller passes in.
 - **B6** Windows of other workspaces are left out; a window on another
   output is placed by where it is on its own output.
 - **B7** The column count is the one that gives the biggest windows.
+- **B8** A dragged window (`drag`, or `NULL` for none) is laid out in the
+  tile it is over, at its real place there, as if it were already one of
+  that workspace's windows; its own tile lays out without it. Over its own
+  tile, or over none, it is where it was.
 
 ## Source
 The algorithm is `layout` and `spreadStack` of kde_simplegrid's

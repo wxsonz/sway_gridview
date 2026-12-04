@@ -14,6 +14,13 @@ gridview layout [--json] [flags]          the grid of the focused output
 gridview switch <workspace>               go to a workspace
 gridview focus <con_id>                   focus a window (sway follows it)
 gridview move <con_id> <workspace>        move a window to a workspace
+gridview move-tile <from> <to>            move every window of a workspace
+                                            (sticky ones stay)
+gridview go left|right|up|down [flags]    the neighbouring workspace, edges
+                                            wrapping (sway-grid's go)
+gridview move left|right|up|down [flags]  take the focused window there and
+                                            follow it (sway-grid's move)
+gridview where [flags]                    "row R col C" of the current one
 gridview capture <con_id> <file.ppm>      one frame of a window, as the grid
                                             sees it (to debug, PROOF-5)
 ```
@@ -21,7 +28,8 @@ gridview capture <con_id> <file.ppm>      one frame of a window, as the grid
 `--animation-ms`, `--allowed-output`). The window started by `toggle` or
 `open` gets the same flags. The window is `$GRIDVIEW_WINDOW`, else
 `gridview-window` next to this command, else on `PATH`.
-`switch`, `focus` and `move` then ping the bar (`sys/notify`).
+`switch`, `focus`, `move`, `move-tile` and `go` then ping the bar
+(`sys/notify`).
 
 ## Exit codes
 0 done; 1 sway or the window said no, or I/O failed; 2 bad usage;
@@ -56,3 +64,8 @@ sys/ctl, sys/exec, sys/notify, sys/capture.
   PPM of the window's size that isn't one flat colour.
 - **B6** No `SWAYSOCK`: exit 3. A bad workspace or flag: exit 2.
 - **B7** `toggle` with no window running records `spawn: <window> <flags>`.
+- **B8** `move-tile 2 8` moves every window of workspace 2 to 8 and
+  records the bar ping; `move-tile` of an empty workspace exits 1.
+- **B9** From workspace 1, `go left` goes to 5 and `where` says `row 1
+  col 5`; `move down` takes the focused window to 10 and follows it;
+  `go sideways` exits 2.

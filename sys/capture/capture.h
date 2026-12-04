@@ -19,6 +19,7 @@ typedef struct s_frame
 	int32_t		stride;
 	uint32_t	format;
 	bool		has_alpha;
+	bool		is_red_first;
 	uint8_t		*pixels;
 	size_t		size;
 }	t_frame;

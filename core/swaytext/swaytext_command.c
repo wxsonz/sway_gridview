@@ -5,6 +5,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 static t_err	put(char *out, size_t cap, int written);
 
@@ -25,6 +26,57 @@ t_err	swaytext_move(int64_t con_id, int32_t workspace, char *out,
 {
 	return (put(out, cap, snprintf(out, cap, "[con_id=%" PRId64 "] move "
 				"container to workspace number %" PRId32, con_id, workspace)));
+}
+
+/* the focused window to workspace, and follow it there */
+t_err	swaytext_take(int32_t workspace, char *out, size_t cap)
+{
+	return (put(out, cap, snprintf(out, cap, "move container to workspace "
+				"number %" PRId32 "; workspace number %" PRId32, workspace,
+				workspace)));
+}
+
+/* every window of workspace from to workspace to, as one command line;
+** sticky ones stay, since sway shows them on every workspace anyway */
+t_err	swaytext_move_tile(const t_tree *tree, int32_t from, int32_t to,
+			char *out, size_t cap)
+{
+	size_t	used;
+	int32_t	moved;
+	int32_t	i;
+
+	if (cap == 0)
+		return (ERR_NO_SPACE);
+	out[0] = '\0';
+	if (from == to)
+		return (ERR_NOT_FOUND);
+	used = 0;
+	moved = 0;
+	for (i = 0; i < tree->window_count; i++)
+	{
+		const t_window	*w = &tree->windows[i];
+		t_err			err;
+
+		if (w->workspace != from || w->is_sticky)
+			continue ;
+		err = ERR_OK;
+		if (moved > 0)
+			err = put(out + used, cap - used,
+					snprintf(out + used, cap - used, "; "));
+		if (err == ERR_OK)
+		{
+			used += strlen(out + used);
+			err = swaytext_move(w->con_id, to, out + used, cap - used);
+		}
+		if (err != ERR_OK)
+		{
+			out[0] = '\0';
+			return (err);
+		}
+		used += strlen(out + used);
+		moved++;
+	}
+	return (moved > 0 ? ERR_OK : ERR_NOT_FOUND);
 }
 
 /* RUN_COMMAND answers one {"success": bool, ...} per command */

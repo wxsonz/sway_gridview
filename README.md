@@ -1,47 +1,87 @@
 # sway_gridview
-`gridview`: a workspace grid overview for sway, the equivalent of `~/_dot/kde_simplegrid`: the
-focused output zooms out to a 5x5 grid of workspaces (1-25, row by row, the
-same grid as `~/.local/bin/sway-grid`), each tile a live miniature with its
-stacked windows spread out.
 
-Run: `gridview toggle` (starts the resident window, `gridview-window`,
-the first time)
-Check everything: `make check`
-Layout:
-- `lib/json/` JSON text into tokens
-- `core/` pure C: `settings` (flags), `swaytext` (sway's JSON, config and
-  commands), `grid` (tiles, ripple, keys), `spread` (windows in a tile)
-- `sys/` the edges: `swayipc` (the socket), `swaystate` (state and commands
-  in our types), `capture` (window frames), `ctl` (the window's socket),
-  `notify` (bar and audio-hud pings), `exec` (every process, recorded in tests)
-- `cli/` `gridview`, the command: every action (APP-4)
-- `gui/` `gridview-window`: `bridge/` (C++), `qml/` (the look)
-- `tests/` one folder per folder above; `tests/lib/hsway.sh` runs a headless
-  sway so no test touches your session
+`gridview` is a workspace grid overview for [sway](https://swaywm.org), in
+the spirit of KDE Plasma's desktop grid. Press a key and the screen zooms
+out to a grid of your workspaces (5x5 by default, numbered row by row),
+each one a live miniature with its windows spread out so you can see and
+pick them all.
 
-## Use
-Needs sway 1.11 or newer (window capture), Qt 6.5+, LayerShellQt.
+- click a window to focus it, click a workspace to go there; Esc or a click
+  outside closes the grid
+- arrows and Enter, or two digits for row then column (`23` = row 2,
+  column 3)
+- drag a window onto another workspace to move it there; drag a workspace by
+  its empty space to move all of its windows
+- hover a workspace and it tilts toward the pointer under a soft gloss; the
+  window under the pointer lifts and shows its title
+- `gridview go left` / `gridview move left` switch workspaces across the
+  grid from a key binding, edges wrapping round, as KDE's do
+
+## Install
+Needs sway 1.11 or newer (for window capture), Qt 6.5+ with Qt Quick and
+Qt Shader Tools, [LayerShellQt](https://invent.kde.org/plasma/layer-shell-qt),
+cmake and a C17/C++17 compiler. On Arch:
 ```sh
+pacman -S --needed sway qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt cmake
 make install            # gridview and gridview-window into ~/.local/bin
 ```
-Then in `~/.config/sway/config`, the same key as KDE:
-```
-exec gridview-window --allowed-output eDP-2
-bindsym $mod+Tab exec gridview toggle
-```
-`--allowed-output` is optional (KDE's `AllowedScreen`; without it the grid
-opens on any output). Other flags: `--columns`, `--rows`, `--count`,
-`--animation-ms` (default 300, KDE's at default speed; 0 = none).
 
-In the grid: click a window to focus it, click a tile to go there, click
-outside or Esc to close; arrows and Enter; two digits for row then column
-(`11` top-left, `23` row 2 column 3). After a switch, `sway-status` gets
-USR1 (as `sway-grid` does), and audio-hud hears when the grid shows.
+## Set up
+In `~/.config/sway/config`:
+```
+exec ~/.local/bin/gridview-window
+bindsym $mod+Tab exec ~/.local/bin/gridview toggle
 
-## Debug
-- `gridview layout --json`: the grid exactly as the window will draw it
-- `gridview capture <con_id> out.ppm`: one frame of a window, as captured
-- `GRIDVIEW_TRACE=1 gridview-window`: how long each open takes
+# optional: move around the grid, and take the focused window along
+bindsym $mod+Ctrl+Left exec ~/.local/bin/gridview go left
+bindsym $mod+Ctrl+Shift+Left exec ~/.local/bin/gridview move left
+# ... the same for right, up, down
+```
+`gridview-window` stays running so the grid opens at once; `gridview
+toggle` starts it if it isn't. Flags, given to both:
+
+| flag | default | |
+|---|---|---|
+| `--columns N`, `--rows N` | 5, 5 | the grid's size |
+| `--count N` | columns x rows | how many workspaces it shows |
+| `--allowed-output NAME` | any | open the grid only on this output |
+| `--animation-ms N` | 300 | zoom time; 0 for none |
+
+`gridview where` prints `row R col C` of the current workspace, for a status
+bar. After every switch `gridview` sends `SIGUSR1` to a process named
+`sway-status`, so a bar script that waits on that signal can redraw at once.
+
+## Commands
+```
+gridview toggle|open|close|quit           the grid window
+gridview go|move left|right|up|down       neighbouring workspace (move: take
+                                          the focused window along)
+gridview where                            "row R col C" of the current one
+gridview switch <workspace>               go to a workspace
+gridview focus <con_id>                   focus a window
+gridview move <con_id> <workspace>        move a window
+gridview move-tile <from> <to>            move every window of a workspace
+gridview layout [--json]                  the grid as it will be drawn
+gridview capture <con_id> <file.ppm>      one captured frame of a window
+```
+`GRIDVIEW_TRACE=1 gridview-window` prints how long each open takes.
+
+## Develop
+`make check` builds with gcc and clang, runs every test (also under ASan and
+UBSan) and lints the QML. The tests start their own headless sway in a
+temporary home, so they never touch your session; a virtual pointer drives
+the drag tests.
+
+- `core/` plain C with no I/O: the grid, the window spread, sway's JSON and
+  commands
+- `sys/` the edges: sway's socket, window capture, the window's control
+  socket, notifications
+- `cli/` `gridview`, the command; every action goes through it
+- `gui/` `gridview-window`: a thin C++ bridge and the QML look (with two
+  shaders)
+- `tests/` one folder per folder above
+
+Each folder has a `CONTRACT.md` that says what it promises.
 
 ## License
 [MIT](LICENSE)

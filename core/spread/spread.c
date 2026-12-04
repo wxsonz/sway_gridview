@@ -29,7 +29,8 @@ static void		sort_centres(const t_rect *rects, int32_t *order, int32_t n,
 					bool is_y_first);
 
 void	spread_tile(const t_tree *tree, int32_t workspace,
-			const t_spread_look *look, t_tile_layout *layout)
+			const t_spread_look *look, const t_drag *drag,
+			t_tile_layout *layout)
 {
 	t_spread_input	in;
 	t_spread_output	out;
@@ -55,7 +56,7 @@ void	spread_tile(const t_tree *tree, int32_t workspace,
 	mini->x = (look->tile_w - screen_w * mini->scale) / 2;
 	mini->y = (look->tile_h - look->icon_px / 2 - screen_h * mini->scale) / 2;
 	/* 2. this workspace's windows, each placed by where it is on its own
-	** output */
+	** output; a dragged window belongs to the tile it is over */
 	int32_t	i;
 
 	layout->count = 0;
@@ -66,7 +67,8 @@ void	spread_tile(const t_tree *tree, int32_t workspace,
 		t_rect			*full;
 		t_rect			*real;
 
-		if (w->workspace != workspace)
+		if ((drag != NULL && drag->window == i ? drag->to : w->workspace)
+			!= workspace)
 			continue ;
 		full = &layout->screen[layout->count];
 		full->x = (w->rect.x - own->x) / own->w * screen_w;

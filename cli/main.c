@@ -4,6 +4,7 @@
 #include "core/settings/settings.h"
 
 #include <stdio.h>
+#include <ctype.h>
 #include <string.h>
 
 static int	usage(void);
@@ -36,12 +37,29 @@ int	main(int argc, char **argv)
 			return (usage());
 		return (cli_layout(&settings, is_json));
 	}
+	/* sway-grid's verbs: go|move <dir> [flags], where [flags]; a move whose
+	** first word is a direction, not a con_id */
+	if (strcmp(command, "where") == 0)
+	{
+		if (read_flags(argc, args, &settings, NULL) != CLI_OK)
+			return (usage());
+		return (cli_grid(&settings, command, NULL));
+	}
+	if ((strcmp(command, "go") == 0 || strcmp(command, "move") == 0)
+		&& argc >= 3 && isalpha((unsigned char)args[2][0]))
+	{
+		if (read_flags(argc - 1, args + 1, &settings, NULL) != CLI_OK)
+			return (usage());
+		return (cli_grid(&settings, command, args[2]));
+	}
 	if (strcmp(command, "switch") == 0 && argc == 3)
 		return (cli_switch(args[2]));
 	if (strcmp(command, "focus") == 0 && argc == 3)
 		return (cli_focus(args[2]));
 	if (strcmp(command, "move") == 0 && argc == 4)
 		return (cli_move(args[2], args[3]));
+	if (strcmp(command, "move-tile") == 0 && argc == 4)
+		return (cli_move_tile(args[2], args[3]));
 	if (strcmp(command, "capture") == 0 && argc == 4)
 		return (cli_capture(args[2], args[3]));
 	return (usage());
@@ -84,6 +102,9 @@ static int	usage(void)
 		"       gridview switch <workspace>\n"
 		"       gridview focus <con_id>\n"
 		"       gridview move <con_id> <workspace>\n"
+		"       gridview move-tile <workspace> <workspace>\n"
+		"       gridview go|move left|right|up|down [flags]\n"
+		"       gridview where [flags]\n"
 		"       gridview capture <con_id> <file.ppm>\n"
 		"flags: --columns N --rows N --count N --animation-ms N"
 		" --allowed-output NAME\n");

@@ -30,6 +30,10 @@ extern "C"
 
 #define BRIDGE_CAPTURE_MS 300
 #define BRIDGE_COMMAND_CAP 128
+/* a whole tile's moves: GV_WINDOW_CAP of about 60 bytes */
+#define BRIDGE_TILE_COMMAND_CAP 16384
+/* a moved window gets this long to draw itself at its new size */
+#define BRIDGE_RECAPTURE_MS 150
 #define BRIDGE_HIDE_SLACK_MS 30
 
 /* what one open read off the GUI thread */
@@ -43,10 +47,13 @@ struct s_open
 };
 
 static std::shared_ptr<s_open>	read_state(const t_settings &settings,
-									t_capture **cap);
-static void						read_thumbs(const t_settings &settings,
-									t_capture **cap, s_open *state);
+									std::mutex *lock, t_capture **cap);
+static void						read_thumbs(std::mutex *lock,
+									t_capture **cap, const t_tree &tree,
+									const QList<qint64> &only,
+									QHash<qint64, QImage> *thumbs);
 static void						free_frame(void *info);
+static QImage::Format				image_format(const t_frame *frame);
 static QVariantMap				rect_map(t_rect r);
 static void						off_thread(std::function<void()> job);
 
@@ -144,6 +151,8 @@ void	GridBridge::close()
 		{
 			m_view->hide();
 			m_thumbs->clear();
+			m_thumb_urls.clear();
+			m_open.reset();
 			m_state = STATE_CLOSED;
 		});
 }
@@ -189,6 +198,7 @@ void	GridBridge::open()
 {
 	t_settings	settings;
 	t_capture	**cap;
+	std::mutex	*lock;
 
 	if (m_state != STATE_CLOSED)
 		return ;
@@ -196,11 +206,12 @@ void	GridBridge::open()
 	m_clock.start();
 	settings = m_settings;
 	cap = &m_capture;
-	off_thread([this, settings, cap]()
+	lock = &m_capture_lock;
+	off_thread([this, settings, lock, cap]()
 		{
 			std::shared_ptr<s_open>	state;
 
-			state = read_state(settings, cap);
+			state = read_state(settings, lock, cap);
 			QMetaObject::invokeMethod(this, [this, state]() { opened(state); },
 				Qt::QueuedConnection);
 		});
@@ -237,50 +248,13 @@ void	GridBridge::opened(std::shared_ptr<s_open> state)
 	in.spacing_px = GRID_SPACING_PX;
 	grid_place(&in, &m_grid);
 	/* 2. the windows in each (core/spread), as QML's model */
-	int32_t	i;
-
-	m_generation++;
-	m_tiles.clear();
-	for (i = 0; i < m_grid.count; i++)
-	{
-		t_spread_look	look;
-		t_tile_layout	layout;
-		QVariantMap		tile;
-		QVariantList	windows;
-		QVariantList	stacks;
-		int32_t			k;
-
-		look = t_spread_look{m_grid.tiles[i].w, m_grid.tiles[i].h,
-			SPREAD_PADDING_PX, SPREAD_ICON_PX, SPREAD_GAP_PX};
-		spread_tile(&state->tree, i + 1, &look, &layout);
-		for (k = 0; k < layout.count; k++)
-		{
-			const t_window	*w = &state->tree.windows[layout.window[k]];
-			QVariantMap		win;
-
-			win["conId"] = qint64(w->con_id);
-			win["appId"] = QString::fromUtf8(w->app_id);
-			win["title"] = QString::fromUtf8(w->title);
-			win["order"] = w->order + (w->is_floating ? GV_WINDOW_CAP : 0);
-			win["visible"] = w->is_visible;
-			win["thumb"] = state->thumbs.contains(w->con_id)
-				? QString("image://thumb/%1?%2").arg(w->con_id)
-					.arg(m_generation) : QString();
-			win["screen"] = rect_map(layout.screen[k]);
-			win["slot"] = rect_map(layout.slot[k]);
-			windows.append(win);
-		}
-		for (k = 0; k < layout.stack_count; k++)
-			stacks.append(rect_map(layout.stacks[k]));
-		tile = rect_map(m_grid.tiles[i]);
-		tile["workspace"] = i + 1;
-		tile["delay"] = m_grid.delay[i];
-		tile["windows"] = windows;
-		tile["stacks"] = stacks;
-		m_tiles.append(tile);
-	}
+	m_open = state;
+	build_tiles();
 	/* 3. the frames and the background */
-	m_thumbs->set_all(state->thumbs);
+	m_thumbs->set_all(QHash<qint64, QImage>());
+	m_thumb_urls.clear();
+	take_thumbs(state->thumbs);
+	state->thumbs.clear();
 	m_bg_color = QColor::fromRgb(QRgb(state->bg.colour_rgb));
 	m_bg_image = state->bg.path[0] != '\0'
 		? QUrl::fromLocalFile(QString::fromUtf8(state->bg.path)) : QUrl();
@@ -296,6 +270,197 @@ void	GridBridge::opened(std::shared_ptr<s_open> state)
 	off_thread([output]() { notify_hud(true, output.toUtf8().constData()); });
 	m_state = STATE_OPEN;
 	show_on(m_output);
+}
+
+/* QML's tiles from m_open's tree: core/spread's layout of each */
+void	GridBridge::build_tiles()
+{
+	const t_tree	*tree;
+	int32_t			i;
+
+	tree = &m_open->tree;
+	m_tiles.clear();
+	for (i = 0; i < m_grid.count; i++)
+	{
+		t_spread_look	look;
+		t_tile_layout	layout;
+		QVariantMap		tile;
+		QVariantList	windows;
+		QVariantList	stacks;
+		int32_t			k;
+
+		look = t_spread_look{m_grid.tiles[i].w, m_grid.tiles[i].h,
+			SPREAD_PADDING_PX, SPREAD_ICON_PX, SPREAD_GAP_PX};
+		spread_tile(tree, i + 1, &look, NULL, &layout);
+		for (k = 0; k < layout.count; k++)
+		{
+			const t_window	*w = &tree->windows[layout.window[k]];
+			QVariantMap		win;
+
+			win["conId"] = qint64(w->con_id);
+			win["appId"] = QString::fromUtf8(w->app_id);
+			win["title"] = QString::fromUtf8(w->title);
+			win["order"] = w->order + (w->is_floating ? GV_WINDOW_CAP : 0);
+			win["visible"] = w->is_visible;
+			win["movable"] = !w->is_sticky;
+			win["screen"] = rect_map(layout.screen[k]);
+			win["slot"] = rect_map(layout.slot[k]);
+			windows.append(win);
+		}
+		for (k = 0; k < layout.stack_count; k++)
+			stacks.append(rect_map(layout.stacks[k]));
+		tile = rect_map(m_grid.tiles[i]);
+		tile["workspace"] = i + 1;
+		tile["delay"] = m_grid.delay[i];
+		tile["windows"] = windows;
+		tile["stacks"] = stacks;
+		m_tiles.append(tile);
+	}
+}
+
+/* the index in m_open's tree of the window con_id; -1 when it's gone */
+int	GridBridge::find_window(qint64 con_id) const
+{
+	int32_t	i;
+
+	if (!m_open)
+		return (-1);
+	for (i = 0; i < m_open->tree.window_count; i++)
+	{
+		if (m_open->tree.windows[i].con_id == con_id)
+			return (i);
+	}
+	return (-1);
+}
+
+/* tile index's layout while window conId is held over tile over (-1: none):
+** { slots: { "<conId>": rect }, stacks: [rect], placeholder: rect } with
+** placeholder only where the window would land (core/spread B8) */
+QVariantMap	GridBridge::dragLayout(int index, qint64 conId, int over)
+{
+	QVariantMap		result;
+	QVariantMap		places;
+	QVariantList	stacks;
+	t_spread_look	look;
+	t_tile_layout	layout;
+	t_drag			drag;
+	int32_t			k;
+
+	drag.window = find_window(conId);
+	if (drag.window < 0 || index < 0 || index >= m_grid.count)
+		return (result);
+	drag.to = over >= 0 && over < m_grid.count ? over + 1 : 0;
+	look = t_spread_look{m_grid.tiles[index].w, m_grid.tiles[index].h,
+		SPREAD_PADDING_PX, SPREAD_ICON_PX, SPREAD_GAP_PX};
+	spread_tile(&m_open->tree, index + 1, &look, &drag, &layout);
+	for (k = 0; k < layout.count; k++)
+	{
+		if (layout.window[k] != drag.window)
+			places[QString::number(m_open->tree.windows[layout.window[k]]
+					.con_id)] = rect_map(layout.slot[k]);
+		else if (m_open->tree.windows[drag.window].workspace != index + 1)
+			result["placeholder"] = rect_map(layout.slot[k]);
+	}
+	for (k = 0; k < layout.stack_count; k++)
+		stacks.append(rect_map(layout.stacks[k]));
+	result["slots"] = places;
+	result["stacks"] = stacks;
+	return (result);
+}
+
+void	GridBridge::moveWindow(qint64 conId, int to)
+{
+	char	command[BRIDGE_COMMAND_CAP];
+
+	if (m_state != STATE_OPEN || find_window(conId) < 0 || to < 0
+		|| to >= m_grid.count)
+		return ;
+	swaytext_move(conId, to + 1, command, sizeof(command));
+	refresh(QByteArray(command), QList<qint64>{conId});
+}
+
+/* every window of tile from to tile to (sticky ones stay) */
+void	GridBridge::moveTile(int from, int to)
+{
+	static char		command[BRIDGE_TILE_COMMAND_CAP];
+	QList<qint64>	moved;
+	int32_t			i;
+
+	if (m_state != STATE_OPEN || from < 0 || from >= m_grid.count || to < 0
+		|| to >= m_grid.count || swaytext_move_tile(&m_open->tree, from + 1,
+			to + 1, command, sizeof(command)) != ERR_OK)
+		return ;
+	for (i = 0; i < m_open->tree.window_count; i++)
+	{
+		if (m_open->tree.windows[i].workspace == from + 1)
+			moved.append(m_open->tree.windows[i].con_id);
+	}
+	refresh(QByteArray(command), moved);
+}
+
+/* command to sway, then the tree read again off the GUI thread: the tiles
+** are laid out anew (sway refused: the old ones, as they are); the moved
+** windows' frames follow a little later */
+void	GridBridge::refresh(const QByteArray &command, QList<qint64> moved)
+{
+	off_thread([this, command, moved]()
+		{
+			std::shared_ptr<s_open>	state;
+
+			state = std::make_shared<s_open>();
+			if (swaystate_run(command.constData()) == ERR_OK)
+				notify_bar();
+			state->err = swaystate_tree(&state->tree);
+			QMetaObject::invokeMethod(this, [this, state, moved]()
+				{
+					if (m_state != STATE_OPEN || state->err != ERR_OK)
+					{
+						emit layoutChanged();
+						return ;
+					}
+					state->bg = m_open->bg;
+					m_open = state;
+					build_tiles();
+					emit layoutChanged();
+					QTimer::singleShot(BRIDGE_RECAPTURE_MS, this,
+						[this, moved]() { recapture(moved); });
+				}, Qt::QueuedConnection);
+		});
+}
+
+void	GridBridge::recapture(QList<qint64> moved)
+{
+	std::shared_ptr<s_open>	state;
+	std::mutex				*lock;
+	t_capture				**cap;
+
+	if (m_state != STATE_OPEN)
+		return ;
+	state = m_open;
+	lock = &m_capture_lock;
+	cap = &m_capture;
+	off_thread([this, state, lock, cap, moved]()
+		{
+			auto	fresh = std::make_shared<QHash<qint64, QImage>>();
+
+			read_thumbs(lock, cap, state->tree, moved, fresh.get());
+			QMetaObject::invokeMethod(this, [this, fresh]()
+				{
+					if (m_state == STATE_OPEN)
+						take_thumbs(*fresh);
+				}, Qt::QueuedConnection);
+		});
+}
+
+/* new frames into the provider, each under a new URL so QML loads it */
+void	GridBridge::take_thumbs(const QHash<qint64, QImage> &images)
+{
+	m_generation++;
+	m_thumbs->set_some(images);
+	for (auto it = images.constBegin(); it != images.constEnd(); ++it)
+		m_thumb_urls[QString::number(it.key())] = QString(
+			"image://thumb/%1?%2").arg(it.key()).arg(m_generation);
+	emit thumbsChanged();
 }
 
 void	GridBridge::show_on(const QString &output)
@@ -351,7 +516,7 @@ void	GridBridge::send_sway(const QString &command)
 /* sway's tree, the output's background and a frame of each window in the
 ** grid; runs on a worker thread */
 static std::shared_ptr<s_open>	read_state(const t_settings &settings,
-									t_capture **cap)
+									std::mutex *lock, t_capture **cap)
 {
 	std::shared_ptr<s_open>	state;
 	const t_output			*out;
@@ -374,20 +539,29 @@ static std::shared_ptr<s_open>	read_state(const t_settings &settings,
 		std::memset(&state->bg, 0, sizeof(state->bg));
 		state->bg.mode = BG_SOLID_COLOR;
 	}
-	/* 3. the windows' frames */
-	read_thumbs(settings, cap, state.get());
+	/* 3. the frames of the grid's windows */
+	QList<qint64>	all;
+	int32_t			i;
+
+	for (i = 0; i < state->tree.window_count; i++)
+	{
+		if (state->tree.windows[i].workspace <= settings.count)
+			all.append(state->tree.windows[i].con_id);
+	}
+	read_thumbs(lock, cap, state->tree, all, &state->thumbs);
 	return (state);
 }
 
-/* one frame of every window in the grid's workspaces, all at once; a
-** broken connection is dropped and made again next time */
-static void	read_thumbs(const t_settings &settings, t_capture **cap,
-				s_open *state)
+/* one frame of each window in only, all at once; a broken connection is
+** dropped and made again next time. One worker at a time uses it (lock) */
+static void	read_thumbs(std::mutex *lock, t_capture **cap, const t_tree &tree,
+				const QList<qint64> &only, QHash<qint64, QImage> *thumbs)
 {
-	t_frame	frames[GV_WINDOW_CAP];
-	int64_t	ids[GV_WINDOW_CAP];
-	int32_t	n;
-	int32_t	i;
+	std::lock_guard<std::mutex>	held(*lock);
+	t_frame						frames[GV_WINDOW_CAP];
+	int64_t						ids[GV_WINDOW_CAP];
+	int32_t						n;
+	int32_t						i;
 
 	if (*cap == nullptr && capture_open(cap) != ERR_OK)
 	{
@@ -395,12 +569,11 @@ static void	read_thumbs(const t_settings &settings, t_capture **cap,
 		return ;
 	}
 	n = 0;
-	for (i = 0; i < state->tree.window_count; i++)
+	for (i = 0; i < tree.window_count; i++)
 	{
-		const t_window	*w = &state->tree.windows[i];
+		const t_window	*w = &tree.windows[i];
 
-		if (w->workspace < 1 || w->workspace > settings.count
-			|| w->toplevel_id[0] == '\0')
+		if (!only.contains(w->con_id) || w->toplevel_id[0] == '\0')
 			continue ;
 		std::memset(&frames[n], 0, sizeof(frames[n]));
 		std::strcpy(frames[n].toplevel_id, w->toplevel_id);
@@ -419,11 +592,20 @@ static void	read_thumbs(const t_settings &settings, t_capture **cap,
 		if (!frames[i].is_ready)
 			continue ;
 		kept = new t_frame(frames[i]);
-		state->thumbs.insert(ids[i], QImage(kept->pixels, kept->width,
-				kept->height, kept->stride,
-				kept->has_alpha ? QImage::Format_ARGB32_Premultiplied
-				: QImage::Format_RGB32, free_frame, kept));
+		thumbs->insert(ids[i], QImage(kept->pixels, kept->width,
+				kept->height, kept->stride, image_format(kept), free_frame,
+				kept));
 	}
+}
+
+/* the QImage format with the frame's bytes in memory order */
+static QImage::Format	image_format(const t_frame *frame)
+{
+	if (frame->is_red_first)
+		return (frame->has_alpha ? QImage::Format_RGBA8888_Premultiplied
+			: QImage::Format_RGBX8888);
+	return (frame->has_alpha ? QImage::Format_ARGB32_Premultiplied
+		: QImage::Format_RGB32);
 }
 
 /* QImage's cleanup: the frame's shared memory goes when the image does */

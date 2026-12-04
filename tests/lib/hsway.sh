@@ -1,5 +1,5 @@
 # tests/lib/hsway.sh: sourced by tests. hsway_start starts a headless sway
-# (pixman renderer, one 1920x1080 output) with HOME and every XDG folder in
+# (pixman renderer unless HSWAY_RENDERER says, one 1920x1080 output) with HOME and every XDG folder in
 # a new temp folder, and points SWAYSOCK and WAYLAND_DISPLAY at it, so a
 # test never reaches the human's session (APP-8). Removed on exit.
 # Skips the test (exit 77) when sway can't start here.
@@ -23,7 +23,8 @@ hsway_start()
 		${HSWAY_EXTRA:-}
 	EOF
 	command -v sway >/dev/null || { echo "skipped: no sway"; exit 77; }
-	WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+	WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+		WLR_RENDERER=${HSWAY_RENDERER:-pixman} \
 		sway -c "$HSWAY_DIR/sway.conf" >"$HSWAY_DIR/sway.log" 2>&1 &
 	HSWAY_PID=$!
 	trap hsway_stop EXIT

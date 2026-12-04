@@ -1,4 +1,4 @@
-/* tests/core/swaytext/swaytext_test.c: core/swaytext's B1-B11, on a real
+/* tests/core/swaytext/swaytext_test.c: core/swaytext's B1-B13, on a real
 ** headless tree (tests/data/tree.json) and small texts made here.
 ** core/swaytext/CONTRACT.md */
 #define _POSIX_C_SOURCE 200809L
@@ -214,8 +214,42 @@ static void	test_commands(void)
 	GV_CHECK(swaytext_move(12, 25, out, sizeof(out)) == ERR_OK
 		&& strcmp(out, "[con_id=12] move container to workspace number 25")
 		== 0, "B11 move");
+	GV_CHECK(swaytext_take(7, out, sizeof(out)) == ERR_OK
+		&& strcmp(out, "move container to workspace number 7; workspace "
+			"number 7") == 0, "B14 take and follow");
 	GV_CHECK(swaytext_switch(3, tiny, sizeof(tiny)) == ERR_NO_SPACE,
 		"B11 too small");
+}
+
+/* B12, B13: a sticky window, and whole tiles moved */
+static void	test_tiles(void)
+{
+	t_json	json;
+	char	out[256];
+	char	small[40];
+
+	json = json_over("{\"type\":\"root\",\"focus\":[1],\"nodes\":[{"
+			"\"id\":1,\"name\":\"OUT-0\",\"current_workspace\":\"1\","
+			"\"rect\":{\"x\":0,\"y\":0,\"width\":100,\"height\":100},"
+			"\"nodes\":[{\"name\":\"1\",\"num\":1,\"nodes\":["
+			"{\"id\":11,\"pid\":1,\"app_id\":\"a\",\"nodes\":[]},"
+			"{\"id\":12,\"pid\":1,\"app_id\":\"b\",\"nodes\":[]}],"
+			"\"floating_nodes\":[{\"id\":13,\"pid\":1,\"app_id\":\"c\","
+			"\"sticky\":true,\"nodes\":[]}]},{\"name\":\"2\",\"num\":2,"
+			"\"nodes\":[],\"floating_nodes\":[]}]}]}", TEST_TOKEN_CAP);
+	GV_CHECK(swaytext_tree(&json, &g_tree) == ERR_OK
+		&& g_tree.window_count == 3 && g_tree.windows[2].is_sticky
+		&& !g_tree.windows[0].is_sticky, "B12 sticky read");
+	GV_CHECK(swaytext_move_tile(&g_tree, 1, 4, out, sizeof(out)) == ERR_OK
+		&& strcmp(out, "[con_id=11] move container to workspace number 4; "
+			"[con_id=12] move container to workspace number 4") == 0,
+		"B13 every window but the sticky one");
+	GV_CHECK(swaytext_move_tile(&g_tree, 2, 4, out, sizeof(out))
+		== ERR_NOT_FOUND && out[0] == '\0', "B13 an empty tile");
+	GV_CHECK(swaytext_move_tile(&g_tree, 1, 1, out, sizeof(out))
+		== ERR_NOT_FOUND, "B13 onto itself");
+	GV_CHECK(swaytext_move_tile(&g_tree, 1, 4, small, sizeof(small))
+		== ERR_NO_SPACE && small[0] == '\0', "B13 too long");
 }
 
 int	main(void)
@@ -224,5 +258,6 @@ int	main(void)
 	test_limits();
 	test_background();
 	test_commands();
+	test_tiles();
 	return (gv_done());
 }

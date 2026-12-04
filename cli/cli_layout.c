@@ -59,7 +59,7 @@ int	cli_layout(const t_settings *settings, bool is_json)
 		look.padding_px = SPREAD_PADDING_PX;
 		look.icon_px = SPREAD_ICON_PX;
 		look.gap_px = SPREAD_GAP_PX;
-		spread_tile(&tree, i + 1, &look, &tiles[i]);
+		spread_tile(&tree, i + 1, &look, NULL, &tiles[i]);
 	}
 	/* 4. out */
 	if (is_json)

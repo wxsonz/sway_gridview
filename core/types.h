@@ -59,6 +59,7 @@ typedef struct s_window
 	bool	is_floating;
 	bool	is_focused;
 	bool	is_visible;
+	bool	is_sticky;
 	char	app_id[GV_NAME_CAP];
 	char	title[GV_TITLE_CAP];
 	char	toplevel_id[GV_TOPLEVEL_ID_CAP];

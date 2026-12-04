@@ -17,6 +17,7 @@ public:
 	QImage	requestImage(const QString &id, QSize *size,
 				const QSize &requested) override;
 	void	set_all(const QHash<qint64, QImage> &images);
+	void	set_some(const QHash<qint64, QImage> &images);
 	void	clear();
 
 private:

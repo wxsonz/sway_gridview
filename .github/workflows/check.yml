@@ -29,17 +29,20 @@ jobs:
       - name: toolchain
         run: >
           pacman -Syu --noconfirm --needed git gcc clang make cmake pkgconf
-          wayland wayland-protocols qt6-declarative qt6-wayland layer-shell-qt
+          wayland wayland-protocols qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt
           sway foot grim imagemagick ttf-dejavu procps-ng
       - uses: actions/checkout@v5
       # the checkout belongs to another user than the container's root
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # a test that skips (exit 77: no sway, no grim) is a check not run,
-      # so here it fails the job instead of passing quietly
+      # so here it fails the job instead of passing quietly. The one
+      # exception: sys/capture/gpu.sh needs a GPU render node, which the
+      # runner doesn't have
       - name: make check
         shell: bash
         run: |
           make check 2>&1 | tee check.log
-          if grep -E '\*\*\*Skipped|Not Run' check.log; then
+          if grep -E '\*\*\*Skipped|Not Run' check.log \
+            | grep -v 'sys/capture/gpu\.sh'; then
             echo "tests were skipped"; exit 1
           fi

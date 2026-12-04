@@ -1,4 +1,4 @@
-/* tests/core/spread/spread_test.c: core/spread's B1-B7; the numbers are
+/* tests/core/spread/spread_test.c: core/spread's B1-B8; the numbers are
 ** worked out by hand from the formulas. core/spread/CONTRACT.md */
 #include "core/spread/spread.h"
 #include "gvtest.h"
@@ -91,7 +91,7 @@ static void	test_tile(void)
 	add_window(1, 1, (t_rect){1250, 0, 250, 250});
 	look = (t_spread_look){.tile_w = 220, .tile_h = 120, .padding_px = 10,
 		.icon_px = 0, .gap_px = 8};
-	spread_tile(&g_tree, 1, &look, &g_layout);
+	spread_tile(&g_tree, 1, &look, NULL, &g_layout);
 	GV_CHECK(gv_near(g_layout.mini.scale, 0.2) && gv_near(g_layout.mini.x, 10)
 		&& gv_near(g_layout.mini.y, 10), "B6 the miniature");
 	GV_CHECK(g_layout.count == 2 && g_layout.window[0] == 0
@@ -105,9 +105,35 @@ static void	test_tile(void)
 		&& rect_is(g_layout.slot[1], 110, 10, 100, 100), "B6 no stacks");
 }
 
+/* B8: window 1 (on 2) dragged over 1, then over its own tile */
+static void	test_drag(void)
+{
+	t_spread_look	look;
+	t_drag			drag;
+
+	look = (t_spread_look){.tile_w = 220, .tile_h = 120, .padding_px = 10,
+		.icon_px = 0, .gap_px = 8};
+	drag = (t_drag){.window = 1, .to = 1};
+	spread_tile(&g_tree, 1, &look, &drag, &g_layout);
+	GV_CHECK(g_layout.count == 3 && g_layout.window[1] == 1
+		&& rect_is(g_layout.real[1], 10, 10, 100, 100),
+		"B8 laid out where it is over, at its real place");
+	GV_CHECK(g_layout.stack_count == 1, "B8 it piles with window 0");
+	spread_tile(&g_tree, 2, &look, &drag, &g_layout);
+	GV_CHECK(g_layout.count == 0, "B8 its own tile without it");
+	drag.to = 2;
+	spread_tile(&g_tree, 2, &look, &drag, &g_layout);
+	GV_CHECK(g_layout.count == 1 && g_layout.window[0] == 1,
+		"B8 over its own tile, where it was");
+	drag = (t_drag){.window = -1, .to = 0};
+	spread_tile(&g_tree, 1, &look, &drag, &g_layout);
+	GV_CHECK(g_layout.count == 2, "B8 no window held");
+}
+
 int	main(void)
 {
 	test_spread();
 	test_tile();
+	test_drag();
 	return (gv_done());
 }

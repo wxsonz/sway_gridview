@@ -15,9 +15,10 @@ and the shared memory of each frame until `capture_frame_free`.
 - `capture_grab(cap, frames, count, timeout_ms) -> t_err`: one frame of each
   window named by `frames[i].toplevel_id` (sway's
   `foreign_toplevel_identifier`), all asked for at once
-- `t_frame`: `width`, `height`, `stride` (px, bytes), `format` (wl_shm:
-  XRGB8888 preferred, else ARGB8888; B, G, R, A in memory), `has_alpha`
-  (ARGB: premultiplied), `pixels`
+- `t_frame`: `width`, `height`, `stride` (px, bytes), `format` (wl_shm,
+  best first: XRGB8888, ARGB8888, XBGR8888, ABGR8888), `is_red_first`
+  (R, G, B, A in memory; else B, G, R, A), `has_alpha` (premultiplied),
+  `pixels`
 - `capture_frame_free(&frame)`, `capture_close(cap)`
 
 ## Uses
@@ -32,3 +33,6 @@ wayland-scanner into the build folder.
   leaves `is_ready` false; the others still arrive.
 - **B3** `timeout_ms` bounds the wait; late frames stay not ready.
 - **B4** More toplevels than `GV_WINDOW_CAP` are refused and counted.
+- **B5** Under sway's GPU renderer (it offers only XBGR8888) a window still
+  gives a frame, red first (tests/sys/capture/gpu.sh, where a render node
+  exists).

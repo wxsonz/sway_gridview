@@ -102,3 +102,22 @@ t_pick	grid_digit(const t_grid *grid, int32_t *pending_row, int32_t digit,
 	*index = tile;
 	return (PICK_TILE);
 }
+
+/* the workspace next to workspace (1-based) in direction dx, dy, edges
+** wrapping round like KWin's desktop grid; a workspace outside the grid
+** counts as 1 (sway-grid's rule, which this replaces) */
+int32_t	grid_wrap(int32_t columns, int32_t rows, int32_t workspace, int32_t dx,
+			int32_t dy)
+{
+	int32_t	row;
+	int32_t	column;
+
+	assert(columns > 0 && rows > 0);
+	if (workspace < 1 || workspace > columns * rows)
+		workspace = 1;
+	row = (workspace - 1) / columns;
+	column = (workspace - 1) % columns;
+	column = ((column + dx) % columns + columns) % columns;
+	row = ((row + dy) % rows + rows) % rows;
+	return (row * columns + column + 1);
+}
