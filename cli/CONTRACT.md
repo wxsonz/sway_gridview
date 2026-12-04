@@ -1,0 +1,58 @@
+# CONTRACT: cli/
+
+## Job
+`gridview`, the command: every action the grid can take (APP-4).
+
+## Owns
+Its own output. It changes sway only through `sys/swaystate`.
+
+## Publishes: the commands
+```
+gridview toggle|open|close|quit [flags]   tell the window; toggle and open
+                                            start it first if it isn't running
+gridview layout [--json] [flags]          the grid of the focused output
+gridview switch <workspace>               go to a workspace
+gridview focus <con_id>                   focus a window (sway follows it)
+gridview move <con_id> <workspace>        move a window to a workspace
+gridview capture <con_id> <file.ppm>      one frame of a window, as the grid
+                                            sees it (to debug, PROOF-5)
+```
+`flags` are core/settings' (`--columns`, `--rows`, `--count`,
+`--animation-ms`, `--allowed-output`). The window started by `toggle` or
+`open` gets the same flags. The window is `$GRIDVIEW_WINDOW`, else
+`gridview-window` next to this command, else on `PATH`.
+`switch`, `focus` and `move` then ping the bar (`sys/notify`).
+
+## Exit codes
+0 done; 1 sway or the window said no, or I/O failed; 2 bad usage;
+3 no sway (`SWAYSOCK`), or the window could not be started.
+
+## `layout --json`
+```json
+{"output": "eDP-2", "screen": {"x": 0, "y": 0, "w": 2560, "h": 1440},
+ "area": {"x": 0, "y": 0, "w": 2560, "h": 1415},
+ "columns": 5, "rows": 5, "focus": 0, "windows_dropped": 0,
+ "tiles": [{"workspace": 1, "rect": {"x": 9.6, ...}, "delay": 0,
+   "windows": [{"con_id": 7, "app_id": "foot", "title": "~",
+     "real": {...}, "slot": {...}}],
+   "stacks": [{...}]}]}
+```
+`screen` and `area` are layout px; `tiles[].rect` is output-local; `real`
+and `slot` are tile-local (core/spread). `focus` is the index of the focused
+workspace's tile, -1 when it isn't in the grid. Plain `layout` prints one
+line per tile: `tile <n> workspace <n> windows <n> stacks <n>`.
+
+## Uses
+core/settings, core/grid, core/spread, core/swaytext, sys/swaystate,
+sys/ctl, sys/exec, sys/notify, sys/capture.
+
+## Behaviours (tests/cli/*.sh, against a headless sway)
+- **B1** `layout --json` of a known tree gives its tiles and windows, and
+  a tabbed workspace's windows as one stack.
+- **B2** `switch 4` makes workspace 4 focused and records the bar ping.
+- **B3** `focus <id>` of a window on another workspace makes it focused.
+- **B4** `move <id> 6` puts the window on workspace 6.
+- **B5** `capture <id> out.ppm` of a window on a hidden workspace writes a
+  PPM of the window's size that isn't one flat colour.
+- **B6** No `SWAYSOCK`: exit 3. A bad workspace or flag: exit 2.
+- **B7** `toggle` with no window running records `spawn: <window> <flags>`.

@@ -1,0 +1,31 @@
+# CONTRACT: sys/ctl/
+
+## Job
+Carry one-line commands from `gridview` to the running window.
+
+## Owns
+The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`.
+
+## Publishes
+- `ctl_listen(&fd) -> t_err`: makes the socket and listens; `ERR_REFUSED`
+  when another window already answers there (a stale socket is replaced)
+- `ctl_accept(fd, line, cap) -> t_err`: one client's line, its newline
+  taken off; the client gets `ok\n`
+- `ctl_send(line) -> t_err`: sends `line\n`, waits for `ok`;
+  `ERR_NO_DAEMON` when nothing listens
+- `ctl_close(fd)`: stops listening and removes the socket
+- The lines: `toggle`, `open`, `close`, `quit`
+
+## Uses
+`$XDG_RUNTIME_DIR`, `$WAYLAND_DISPLAY`.
+
+## Behaviours (one test each)
+- **B1** A line sent reaches `ctl_accept` as it was sent, and `ctl_send`
+  gets `ERR_OK`.
+- **B2** With nobody listening, `ctl_send` gives `ERR_NO_DAEMON`.
+- **B3** A second `ctl_listen` while the first listens gives `ERR_REFUSED`;
+  after `ctl_close`, a new one works.
+- **B4** Without `XDG_RUNTIME_DIR`, every call gives `ERR_NOT_FOUND`.
+- **B5** A line longer than `cap - 1` is cut to `cap - 1` bytes.
+- **B6** A client that connects and leaves without a word (another
+  window's `ctl_listen` probe) gives an empty line; the listener lives on.

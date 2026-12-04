@@ -1,0 +1,45 @@
+# make check: the build with -Werror (gcc, and the C again with clang),
+# every test (core, cli, window capture and the Qt window against a headless
+# sway), the ASan/UBSan run, qmllint, the column check.
+# Arch, the toolchain the project is written on (sway 1.11+ for window
+# capture, Qt 6, LayerShellQt).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+      # LeakSanitizer needs ptrace; Arch's sway carries cap_sys_nice, and
+      # without it in the container the kernel won't start sway at all
+      options: >-
+        --cap-add=SYS_PTRACE --cap-add=SYS_NICE
+        --security-opt seccomp=unconfined
+    steps:
+      # sway, foot, grim, imagemagick: the headless sway the tests start
+      # (tests/lib/hsway.sh) and the screenshots the window test compares;
+      # ttf-dejavu: foot needs a font; qt6-wayland: the window is a Wayland
+      # client there
+      - name: toolchain
+        run: >
+          pacman -Syu --noconfirm --needed git gcc clang make cmake pkgconf
+          wayland wayland-protocols qt6-declarative qt6-wayland layer-shell-qt
+          sway foot grim imagemagick ttf-dejavu procps-ng
+      - uses: actions/checkout@v5
+      # the checkout belongs to another user than the container's root
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # a test that skips (exit 77: no sway, no grim) is a check not run,
+      # so here it fails the job instead of passing quietly
+      - name: make check
+        shell: bash
+        run: |
+          make check 2>&1 | tee check.log
+          if grep -E '\*\*\*Skipped|Not Run' check.log; then
+            echo "tests were skipped"; exit 1
+          fi

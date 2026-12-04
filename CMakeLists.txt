@@ -1,0 +1,50 @@
+# CMakeLists.txt: the whole build (APP-1, APP-9). Part of the top.
+cmake_minimum_required(VERSION 3.25)
+project(gridview VERSION 0.1.0 LANGUAGES C)
+
+option(WITH_GUI "build the window, gridview-window (gui/)" ON)
+option(GV_ASAN "build with -fsanitize=address,undefined" OFF)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+add_compile_options(-Wall -Wextra -Werror -Wshadow -Wvla -fPIC)
+if(GV_ASAN)
+	add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer
+		-fno-sanitize-recover=all)
+	add_link_options(-fsanitize=address,undefined)
+endif()
+# includes start from the root: #include "core/grid/grid.h" (SHAPE-3)
+include_directories(${PROJECT_SOURCE_DIR})
+
+# gv_library(folder dep...): every .c of the folder as the static library
+# gv_<last part of the folder>
+function(gv_library folder)
+	get_filename_component(name ${folder} NAME)
+	file(GLOB srcs CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/${folder}/*.c)
+	add_library(gv_${name} STATIC ${srcs})
+	target_link_libraries(gv_${name} PUBLIC ${ARGN})
+endfunction()
+
+gv_library(lib/json)
+gv_library(core/settings)
+gv_library(core/swaytext gv_json)
+gv_library(core/grid)
+gv_library(core/spread)
+gv_library(sys/exec)
+gv_library(sys/swayipc)
+gv_library(sys/ctl)
+gv_library(sys/notify gv_exec)
+gv_library(sys/swaystate gv_swayipc gv_swaytext)
+add_subdirectory(sys/capture)
+add_subdirectory(cli)
+if(WITH_GUI)
+	enable_language(CXX)
+	set(CMAKE_CXX_STANDARD 17)
+	set(CMAKE_CXX_STANDARD_REQUIRED ON)
+	set(CMAKE_CXX_EXTENSIONS OFF)
+	add_subdirectory(gui)
+endif()
+
+enable_testing()
+add_subdirectory(tests)

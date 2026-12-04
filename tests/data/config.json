@@ -1,0 +1,3 @@
+{
+  "config": "output HEADLESS-1 resolution 1920x1080\noutput * bg #1f1f28 solid_color\ndefault_border pixel 2\noutput HEADLESS-2 resolution 1280x720 position 1920 0\nbar {\n\tstatus_command while date; do sleep 60; done\n}\n"
+}

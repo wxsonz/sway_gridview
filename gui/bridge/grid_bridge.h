@@ -1,0 +1,125 @@
+/* gui/bridge/grid_bridge.h: the grid as QML sees it: the last open's
+** tiles, and the calls QML makes. gui/bridge/CONTRACT.md */
+#ifndef GRID_BRIDGE_H
+# define GRID_BRIDGE_H
+
+# include <QColor>
+# include <QElapsedTimer>
+# include <QObject>
+# include <QUrl>
+# include <QVariantList>
+
+# include <memory>
+
+extern "C"
+{
+# include "core/grid/grid.h"
+# include "core/types.h"
+# include "sys/capture/capture.h"
+}
+
+class QQuickView;
+class ThumbProvider;
+struct s_open;
+
+class GridBridge : public QObject
+{
+	Q_OBJECT
+	Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
+	Q_PROPERTY(int columns READ columns NOTIFY layoutChanged)
+	Q_PROPERTY(int rows READ rows NOTIFY layoutChanged)
+	Q_PROPERTY(int count READ count NOTIFY layoutChanged)
+	Q_PROPERTY(int focusIndex READ focusIndex NOTIFY layoutChanged)
+	Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex
+		NOTIFY selectedIndexChanged)
+	Q_PROPERTY(int animationMs READ animationMs CONSTANT)
+	Q_PROPERTY(qreal screenWidth READ screenWidth NOTIFY layoutChanged)
+	Q_PROPERTY(qreal screenHeight READ screenHeight NOTIFY layoutChanged)
+	Q_PROPERTY(qreal areaX READ areaX NOTIFY layoutChanged)
+	Q_PROPERTY(qreal areaY READ areaY NOTIFY layoutChanged)
+	Q_PROPERTY(QVariantList tiles READ tiles NOTIFY layoutChanged)
+	Q_PROPERTY(QColor bgColor READ bgColor NOTIFY layoutChanged)
+	Q_PROPERTY(QUrl bgImage READ bgImage NOTIFY layoutChanged)
+	Q_PROPERTY(int bgMode READ bgMode NOTIFY layoutChanged)
+	Q_PROPERTY(qreal spacing READ spacing CONSTANT)
+	Q_PROPERTY(qreal padding READ padding CONSTANT)
+	Q_PROPERTY(qreal iconSize READ iconSize CONSTANT)
+
+public:
+	GridBridge(const t_settings &settings, ThumbProvider *thumbs);
+	~GridBridge() override;
+	void	set_view(QQuickView *view);
+	void	command(const QString &line);
+
+	bool			shown() const { return (m_shown); }
+	int				columns() const { return (m_grid.columns); }
+	int				rows() const { return (m_grid.rows); }
+	int				count() const { return (m_grid.count); }
+	int				focusIndex() const { return (m_grid.focus); }
+	int				selectedIndex() const { return (m_selected); }
+	int				animationMs() const { return (m_settings.animation_ms); }
+	qreal			screenWidth() const { return (m_screen_w); }
+	qreal			screenHeight() const { return (m_screen_h); }
+	qreal			areaX() const { return (m_area.x); }
+	qreal			areaY() const { return (m_area.y); }
+	QVariantList	tiles() const { return (m_tiles); }
+	QColor			bgColor() const { return (m_bg_color); }
+	QUrl			bgImage() const { return (m_bg_image); }
+	int				bgMode() const { return (m_bg_mode); }
+	qreal			spacing() const { return (GRID_SPACING_PX); }
+	qreal			padding() const;
+	qreal			iconSize() const;
+	void			setSelectedIndex(int index);
+
+	Q_INVOKABLE void	switchTo(int index);
+	Q_INVOKABLE void	focusWindow(int index, qint64 conId);
+	Q_INVOKABLE void	close();
+	Q_INVOKABLE void	step(int dx, int dy);
+	Q_INVOKABLE bool	digit(int n);
+	Q_INVOKABLE void	forgetDigit();
+	Q_INVOKABLE void	activateSelected();
+
+signals:
+	void	shownChanged();
+	void	layoutChanged();
+	void	selectedIndexChanged();
+	void	quitRequested();
+
+private:
+	enum e_state
+	{
+		STATE_CLOSED,
+		STATE_OPENING,
+		STATE_OPEN,
+		STATE_CLOSING
+	};
+
+	void	open();
+	void	opened(std::shared_ptr<s_open> state);
+	void	show_on(const QString &output);
+	void	set_shown(bool is_shown);
+	void	send_sway(const QString &command);
+
+	t_settings		m_settings;
+	ThumbProvider	*m_thumbs;
+	QQuickView		*m_view;
+	t_capture		*m_capture;
+	e_state			m_state;
+	bool			m_shown;
+	t_grid			m_grid;
+	int				m_selected;
+	int32_t			m_pending_row;
+	int				m_generation;
+	qreal			m_screen_w;
+	qreal			m_screen_h;
+	t_rect			m_area;
+	QVariantList	m_tiles;
+	QColor			m_bg_color;
+	QUrl			m_bg_image;
+	int				m_bg_mode;
+	QString			m_output;
+	QElapsedTimer	m_clock;
+	bool			m_is_tracing;
+};
+
+#endif
