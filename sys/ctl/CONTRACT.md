@@ -26,6 +26,7 @@ The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`.
 - **B3** A second `ctl_listen` while the first listens gives `ERR_REFUSED`;
   after `ctl_close`, a new one works.
 - **B4** Without `XDG_RUNTIME_DIR`, every call gives `ERR_NOT_FOUND`.
-- **B5** A line longer than `cap - 1` is cut to `cap - 1` bytes.
+- **B5** A line longer than `cap - 1` is cut to `cap - 1` bytes; the rest
+  (up to 4096 bytes) is read and dropped, and the client still gets `ok`.
 - **B6** A client that connects and leaves without a word (another
   window's `ctl_listen` probe) gives an empty line; the listener lives on.

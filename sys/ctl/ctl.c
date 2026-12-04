@@ -13,10 +13,13 @@
 #include <unistd.h>
 
 #define CTL_WAIT_MS 1000
+/* the most of a cut line read and thrown away (B5) */
+#define CTL_DRAIN_CAP 4096
 
 static t_err	ctl_address(struct sockaddr_un *addr);
 static int		ctl_connect(const struct sockaddr_un *addr);
 static bool		ctl_wait(int fd, short events);
+static void		ctl_drain(int client);
 
 t_err	ctl_listen(int *fd)
 {
@@ -70,11 +73,14 @@ t_err	ctl_accept(int fd, char *line, size_t cap)
 			break ;
 	}
 	line[used] = '\0';
+	/* 2. a cut line: the rest is read and dropped, since a socket closed
+	** with bytes unread resets, and the client would lose its answer */
+	if (memchr(line, '\n', used) == NULL)
+		ctl_drain(client);
 	line[strcspn(line, "\n")] = '\0';
-	/* 2. the answer; a client that already left (ctl_listen's probe) must
-	** not kill us with SIGPIPE */
-	if (send(client, "ok\n", 3, MSG_NOSIGNAL) != 3)
-		used = 0;
+	/* 3. the answer; a client that already left (ctl_listen's probe) must
+	** not kill us with SIGPIPE, and has nothing to be told */
+	(void)send(client, "ok\n", 3, MSG_NOSIGNAL);
 	close(client);
 	return (ERR_OK);
 }
@@ -167,4 +173,22 @@ static bool	ctl_wait(int fd, short events)
 	while (n < 0 && errno == EINTR)
 		n = poll(&pfd, 1, CTL_WAIT_MS);
 	return (n > 0);
+}
+
+/* reads until the end of the line, the client leaving, a second of quiet
+** or CTL_DRAIN_CAP bytes, whichever comes first */
+static void	ctl_drain(int client)
+{
+	char	scrap[256];
+	size_t	total;
+	ssize_t	n;
+
+	total = 0;
+	while (total < CTL_DRAIN_CAP && ctl_wait(client, POLLIN))
+	{
+		n = read(client, scrap, sizeof(scrap));
+		if (n <= 0 || memchr(scrap, '\n', (size_t)n) != NULL)
+			return ;
+		total += (size_t)n;
+	}
 }
