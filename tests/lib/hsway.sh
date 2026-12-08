@@ -46,17 +46,26 @@ hsway_stop()
 	HSWAY_PID= HSWAY_DIR=
 }
 
-# hsway_window <app_id> <workspace>: opens a foot window there, titled and
-# showing its app_id, and waits until sway shows it; the workspace stays
-# focused
+# hsway_window <app_id> <workspace> [command]: opens a foot window there,
+# titled, showing its app_id or running command (no single quotes in it),
+# and waits until sway shows it; the workspace stays focused
 hsway_window()
 {
 	local i ws="workspace $2"
 	case $2 in *[!0-9]*) ;; *) ws="workspace number $2" ;; esac
-	swaymsg -q "$ws; exec foot -a $1 -T $1 -o font=monospace:size=10 sh -c 'echo $1 window; exec sleep 600'"
+	swaymsg -q "$ws; exec foot -a $1 -T $1 -o font=monospace:size=10 sh -c '${3:-echo $1 window; exec sleep 600}'"
 	for i in $(seq 1 100); do
 		swaymsg -t get_tree -r | grep -q "\"app_id\": \"$1\"" && return 0
 		sleep 0.05
 	done
 	echo "hsway: window $1 never appeared"; return 1
+}
+
+# hsway_toplevel <app_id>: the window's foreign_toplevel_identifier, which
+# sys/capture follows; sway writes it after app_id in the same object
+hsway_toplevel()
+{
+	swaymsg -t get_tree -r | tr -d ' \n' \
+		| grep -o "\"app_id\":\"$1\",[^}]*\"foreign_toplevel_identifier\":\"[^\"]*\"" \
+		| grep -o 'foreign_toplevel_identifier":"[^"]*' | cut -d'"' -f3 | head -1
 }

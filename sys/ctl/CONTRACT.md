@@ -4,7 +4,9 @@
 Carry one-line commands from `gridview` to the running window.
 
 ## Owns
-The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`.
+The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`, and the lock
+file beside it (`.sock.lock`, left in place), held only while `ctl_listen`
+or `ctl_close` runs so windows starting at once take turns.
 
 ## Publishes
 - `ctl_listen(&fd) -> t_err`: makes the socket and listens; `ERR_REFUSED`
@@ -14,7 +16,7 @@ The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`.
 - `ctl_send(line) -> t_err`: sends `line\n`, waits for `ok`;
   `ERR_NO_DAEMON` when nothing listens
 - `ctl_close(fd)`: stops listening and removes the socket
-- The lines: `toggle`, `open`, `close`, `quit`
+- The lines: `toggle`, `open`, `close`, `quit`, `slide <workspace> [<dx> <dy>]`
 
 ## Uses
 `$XDG_RUNTIME_DIR`, `$WAYLAND_DISPLAY`.
@@ -30,3 +32,5 @@ The socket `$XDG_RUNTIME_DIR/gridview-<wayland display>.sock`.
   (up to 4096 bytes) is read and dropped, and the client still gets `ok`.
 - **B6** A client that connects and leaves without a word (another
   window's `ctl_listen` probe) gives an empty line; the listener lives on.
+- **B7** Several windows calling `ctl_listen` at once: exactly one listens,
+  the others get `ERR_REFUSED`.

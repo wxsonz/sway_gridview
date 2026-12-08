@@ -12,10 +12,14 @@ typedef struct s_walk
 	int32_t			output;
 	int32_t			workspace;
 	int32_t			order;
+	/* the containers walked into show when their workspace does (B15) */
+	bool			is_shown;
 }	t_walk;
 
 static void		read_output(t_walk *walk, int32_t node, int64_t focused_id);
-static void		read_cons(t_walk *walk, int32_t list, bool is_floating);
+static void		read_cons(t_walk *walk, int32_t parent, int32_t list,
+					bool is_floating);
+static bool		is_behind(const t_json *json, int32_t parent, int32_t child);
 static void		read_window(t_walk *walk, int32_t node, bool is_floating);
 static t_rect	rect_of(const t_json *json, int32_t object, const char *key);
 static double	number_of(const t_json *json, int32_t at);
@@ -120,6 +124,7 @@ static void	read_output(t_walk *walk, int32_t node, int64_t focused_id)
 		{
 			walk->workspace = (int32_t)number_of(json, num_at);
 			walk->order = 0;
+			walk->is_shown = true;
 			ws_name[0] = '\0';
 			json_string(json, json_get(json, at, "name"), ws_name,
 				sizeof(ws_name));
@@ -129,35 +134,64 @@ static void	read_output(t_walk *walk, int32_t node, int64_t focused_id)
 				if (strcmp(ws_name, current) == 0)
 					out->current_workspace = walk->workspace;
 			}
-			read_cons(walk, json_get(json, at, "nodes"), false);
-			read_cons(walk, json_get(json, at, "floating_nodes"), true);
+			read_cons(walk, at, json_get(json, at, "nodes"), false);
+			read_cons(walk, at, json_get(json, at, "floating_nodes"), true);
 		}
 		at = json->tokens[at].next;
 	}
 }
 
-/* every window under the containers in list, in tree order */
-static void	read_cons(t_walk *walk, int32_t list, bool is_floating)
+/* every window under the containers in list (parent's nodes or floating
+** nodes), in tree order; a tiled one behind its parent's front tab, and
+** all under it, hidden (B15) */
+static void	read_cons(t_walk *walk, int32_t parent, int32_t list,
+				bool is_floating)
 {
 	const t_json	*json;
 	int32_t			at;
 	int32_t			i;
+	bool			was_shown;
+	bool			is_tabs;
 
 	json = walk->json;
 	if (list < 0 || json->tokens[list].kind != JSON_ARRAY)
 		return ;
+	was_shown = walk->is_shown;
+	is_tabs = json_get(json, parent, "nodes") == list;
 	at = list + 1;
 	for (i = 0; i < json->tokens[list].size; i++)
 	{
 		int32_t	pid;
 
+		walk->is_shown = was_shown
+			&& !(is_tabs && is_behind(json, parent, at));
 		pid = json_get(json, at, "pid");
 		if (pid >= 0 && json->tokens[pid].kind == JSON_NUMBER)
 			read_window(walk, at, is_floating);
 		else
-			read_cons(walk, json_get(json, at, "nodes"), is_floating);
+			read_cons(walk, at, json_get(json, at, "nodes"), is_floating);
 		at = json->tokens[at].next;
 	}
+	walk->is_shown = was_shown;
+}
+
+/* is child a tab or stack entry behind the one in front (the first of
+** parent's focus list) */
+static bool	is_behind(const t_json *json, int32_t parent, int32_t child)
+{
+	int32_t	layout;
+	int32_t	focus;
+
+	layout = json_get(json, parent, "layout");
+	if (!is_string(json, layout, "tabbed") && !is_string(json, layout,
+			"stacked"))
+		return (false);
+	focus = json_get(json, parent, "focus");
+	if (focus < 0 || json->tokens[focus].kind != JSON_ARRAY
+		|| json->tokens[focus].size == 0)
+		return (false);
+	return (number_of(json, focus + 1)
+		!= number_of(json, json_get(json, child, "id")));
 }
 
 static void	read_window(t_walk *walk, int32_t node, bool is_floating)
@@ -192,7 +226,7 @@ static void	read_window(t_walk *walk, int32_t node, bool is_floating)
 	win->order = walk->order++;
 	win->is_floating = is_floating;
 	win->is_focused = is_true(json, json_get(json, node, "focused"));
-	win->is_visible = is_true(json, json_get(json, node, "visible"));
+	win->is_visible = walk->is_shown;
 	win->is_sticky = is_true(json, json_get(json, node, "sticky"));
 	/* 3. what it is: app_id, or an Xwayland window's class */
 	at = json_get(json, node, "app_id");

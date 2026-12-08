@@ -14,6 +14,8 @@ Item {
     required property var grid
     // the open/close animation, 0..1 (Main.qml)
     required property real progress
+    // a slide (Main's pan) shows every tile at full size, not just the current
+    required property bool sliding
     required property real screenWidth
     required property real screenHeight
     required property real tileRadius
@@ -45,6 +47,9 @@ Item {
     readonly property var modelData: grid.tiles[index]
         ?? ({ x: 0, y: 0, w: 0, h: 0, delay: 0, windows: [], stacks: [] })
     readonly property bool current: index === grid.focusIndex
+    // drawn whole from the zoom's start: the current tile, and every one
+    // during a slide
+    readonly property bool whole: current || sliding
     // windows slide between where they really are and their slot, and stacks
     // fan out of their pile, as the grid opens; back as it closes
     readonly property real t: progress
@@ -180,7 +185,7 @@ Item {
         id: lift
         anchors.fill: parent
         anchors.margins: -card.rim
-        opacity: tile.current ? 1 : Math.min(1, tile.reveal * 1.6)
+        opacity: tile.whole ? 1 : Math.min(1, tile.reveal * 1.6)
         transform: [
             Rotation {
                 origin.x: lift.width / 2
@@ -195,7 +200,7 @@ Item {
                 angle: -tile.pointerY * tile.maxTiltAngle * tile.tilt
             },
             Scale {
-                readonly property real pop: tile.current ? 1 : 0.8 + 0.2 * tile.easeOutBack(tile.reveal)
+                readonly property real pop: tile.whole ? 1 : 0.8 + 0.2 * tile.easeOutBack(tile.reveal)
                 origin.x: lift.width / 2
                 origin.y: lift.height / 2
                 xScale: pop * (1 + 0.035 * tile.tilt)
@@ -256,9 +261,9 @@ Item {
                             width: modelData.w + 2 * margin
                             height: modelData.h + 2 * margin
                             radius: tile.tileRadius
-                            color: Qt.rgba(1, 1, 1, 0.04)
+                            color: Qt.alpha(tile.grid.textColor, 0.04)
                             border.width: 1
-                            border.color: Qt.rgba(1, 1, 1, 0.16)
+                            border.color: Qt.alpha(tile.grid.textColor, 0.16)
                             opacity: tile.t
                         }
                     }
@@ -358,7 +363,7 @@ Item {
                     border.width: tile.selected || tile.current ? 2 : 1
                     border.color: tile.selected ? tile.focusColor
                         : tile.current ? Qt.alpha(tile.focusColor, 0.7)
-                        : Qt.rgba(1, 1, 1, 0.12)
+                        : Qt.alpha(tile.grid.textColor, 0.12)
                     Behavior on color { ColorAnimation { duration: 100 } }
                     Behavior on border.color { ColorAnimation { duration: 100 } }
                 }

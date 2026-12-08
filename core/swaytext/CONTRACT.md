@@ -21,6 +21,11 @@ Only the structs and buffers the caller passes in.
   `swaytext_move(con_id, workspace, out, cap)`: the command text, e.g.
   `workspace number 3`, `[con_id=12] focus`,
   `[con_id=12] move container to workspace number 3`
+- `swaytext_take(workspace, out, cap)`: the focused window to `workspace`,
+  followed there (`move container to workspace number 7; workspace number
+  7`)
+- `swaytext_move_tile(&tree, from, to, out, cap)`: every window of
+  workspace `from` (sticky ones stay) to `to`, as one `; `-joined line
 
 ## Uses
 `lib/json`, `core/types.h`.
@@ -50,11 +55,15 @@ Only the structs and buffers the caller passes in.
 - **B10** A reply with one `"success": false` gives `ERR_REFUSED`.
 - **B11** A command that doesn't fit `cap` gives `ERR_NO_SPACE`.
 - **B12** A window's `sticky` is read into `is_sticky`.
-- **B14** `swaytext_take(7)` moves the focused window to 7 and follows it.
 - **B13** `swaytext_move_tile` moves every window of one workspace, sticky
   ones left out, as one line of `; `-joined moves; nothing to move (or the
   same workspace) gives `ERR_NOT_FOUND`; too long for `cap`, `ERR_NO_SPACE`
   and an empty line.
+- **B14** `swaytext_take(7)` moves the focused window to 7 and follows it.
+- **B15** `is_visible` says whether the window shows when its workspace
+  does, so it is true on a workspace not shown too (sway's own `visible` is
+  false there); a window behind the front tab of a tabbed or stacked
+  container (its `focus` list's first) is not visible.
 
 ## Limits
 `get_config` returns sway's main config file only, so a `bg` in an

@@ -1,4 +1,4 @@
-/* tests/core/swaytext/swaytext_test.c: core/swaytext's B1-B13, on a real
+/* tests/core/swaytext/swaytext_test.c: core/swaytext's B1-B15, on a real
 ** headless tree (tests/data/tree.json) and small texts made here.
 ** core/swaytext/CONTRACT.md */
 #define _POSIX_C_SOURCE 200809L
@@ -77,7 +77,13 @@ static void	test_tree(void)
 		&& w->is_floating && rect_is(w->rect, 3302, 102, 592, 380),
 		"B1 floating flo on 3");
 	w = find(&g_tree, "side");
-	GV_CHECK(w != NULL && w->workspace == 7 && !w->is_visible, "B1 side on 7");
+	GV_CHECK(w != NULL && w->workspace == 7, "B1 side on 7");
+	/* B15: side and flo are on workspaces not shown, and show on theirs;
+	** workspace 2 is tabbed with two in front of one */
+	GV_CHECK(find(&g_tree, "side")->is_visible
+		&& find(&g_tree, "flo")->is_visible, "B15 shown on their workspace");
+	GV_CHECK(find(&g_tree, "two")->is_visible
+		&& !find(&g_tree, "one")->is_visible, "B15 the tab behind");
 	/* B2 */
 	GV_CHECK(find(&g_tree, "one") != NULL && find(&g_tree, "one")->order == 0
 		&& find(&g_tree, "two")->order == 1

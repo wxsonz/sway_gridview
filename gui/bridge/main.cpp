@@ -3,6 +3,7 @@
 ** overlay that opens on request. gui/bridge/CONTRACT.md */
 #include "grid_bridge.h"
 #include "images.h"
+#include "worker.h"
 
 #include <QGuiApplication>
 #include <QQmlEngine>
@@ -74,22 +75,41 @@ int	main(int argc, char **argv)
 	}
 	make_overlay(&view);
 	bridge.set_view(&view);
-	/* 4. a line on the socket is a command */
+	/* 4. a client on the socket: its line is read on the control worker,
+	** since a slow client could hold ctl_accept for seconds (B9); the
+	** notifier rests meanwhile, so one client is read at a time */
 	QSocketNotifier	notifier(fd, QSocketNotifier::Read);
+	Worker			control;
 
 	QObject::connect(&notifier, &QSocketNotifier::activated, &bridge,
-		[fd, &bridge]()
+		[fd, &bridge, &notifier, &control]()
 		{
-			char	line[CTL_LINE_CAP];
+			notifier.setEnabled(false);
+			control.run([fd, &bridge, &notifier]()
+				{
+					char	line[CTL_LINE_CAP];
+					QString	text;
+					bool	is_read;
 
-			if (ctl_accept(fd, line, sizeof(line)) == ERR_OK)
-				bridge.command(QString::fromUtf8(line));
+					is_read = ctl_accept(fd, line, sizeof(line)) == ERR_OK;
+					if (is_read)
+						text = QString::fromUtf8(line);
+					QMetaObject::invokeMethod(&bridge,
+						[&bridge, &notifier, is_read, text]()
+						{
+							notifier.setEnabled(true);
+							if (is_read)
+								bridge.command(text);
+						}, Qt::QueuedConnection);
+				});
 		});
 	QObject::connect(&bridge, &GridBridge::quitRequested, &app,
 		&QCoreApplication::quit);
 	int	code;
 
+	/* 5. run; the control worker stops before its socket closes */
 	code = app.exec();
+	control.stop();
 	ctl_close(fd);
 	return (code);
 }

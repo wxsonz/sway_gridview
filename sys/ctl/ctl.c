@@ -4,10 +4,12 @@
 #include "sys/ctl/ctl.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -17,6 +19,7 @@
 #define CTL_DRAIN_CAP 4096
 
 static t_err	ctl_address(struct sockaddr_un *addr);
+static int		ctl_lock(const struct sockaddr_un *addr);
 static int		ctl_connect(const struct sockaddr_un *addr);
 static bool		ctl_wait(int fd, short events);
 static void		ctl_drain(int client);
@@ -24,31 +27,38 @@ static void		ctl_drain(int client);
 t_err	ctl_listen(int *fd)
 {
 	struct sockaddr_un	addr;
+	int					lock;
 	int					other;
 	t_err				err;
 
 	err = ctl_address(&addr);
 	if (err != ERR_OK)
 		return (err);
-	/* 1. someone already answers: refuse; a dead socket: remove it */
+	/* 1. one window at a time from the probe to listen (B7): without the
+	** lock, two could both find the socket dead, and the second's unlink
+	** would take the first's new socket away */
+	lock = ctl_lock(&addr);
+	if (lock < 0)
+		return (ERR_IO);
+	/* 2. someone already answers: refuse; a dead socket: remove it */
 	other = ctl_connect(&addr);
 	if (other >= 0)
 	{
 		close(other);
+		close(lock);
 		return (ERR_REFUSED);
 	}
 	unlink(addr.sun_path);
-	/* 2. listen */
+	/* 3. listen */
+	err = ERR_IO;
 	*fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-	if (*fd < 0)
-		return (ERR_IO);
-	if (bind(*fd, (struct sockaddr *)&addr, sizeof(addr)) != 0
-		|| listen(*fd, 8) != 0)
-	{
+	if (*fd >= 0 && bind(*fd, (struct sockaddr *)&addr, sizeof(addr)) == 0
+		&& listen(*fd, 8) == 0)
+		err = ERR_OK;
+	else if (*fd >= 0)
 		close(*fd);
-		return (ERR_IO);
-	}
-	return (ERR_OK);
+	close(lock);
+	return (err);
 }
 
 t_err	ctl_accept(int fd, char *line, size_t cap)
@@ -111,13 +121,23 @@ t_err	ctl_send(const char *line)
 	return (err);
 }
 
+/* under the lock, so a window starting now can't bind between our close
+** and our unlink and lose its socket to that unlink */
 void	ctl_close(int fd)
 {
 	struct sockaddr_un	addr;
+	int					lock;
 
+	if (ctl_address(&addr) != ERR_OK)
+	{
+		close(fd);
+		return ;
+	}
+	lock = ctl_lock(&addr);
+	unlink(addr.sun_path);
 	close(fd);
-	if (ctl_address(&addr) == ERR_OK)
-		unlink(addr.sun_path);
+	if (lock >= 0)
+		close(lock);
 }
 
 /* $XDG_RUNTIME_DIR/gridview-<display>.sock; the display's last path part,
@@ -145,6 +165,29 @@ static t_err	ctl_address(struct sockaddr_un *addr)
 	if (n < 0 || (size_t)n >= sizeof(addr->sun_path))
 		return (ERR_NO_SPACE);
 	return (ERR_OK);
+}
+
+/* an exclusive flock on <socket>.lock, waited for; closing the fd lets it
+** go. The file stays: removing a lock file while others wait on it would
+** split them over two files. -1 when it can't be had */
+static int	ctl_lock(const struct sockaddr_un *addr)
+{
+	char	path[sizeof(addr->sun_path) + 8];
+	int		fd;
+
+	snprintf(path, sizeof(path), "%s.lock", addr->sun_path);
+	fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return (-1);
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return (-1);
+		}
+	}
+	return (fd);
 }
 
 static int	ctl_connect(const struct sockaddr_un *addr)

@@ -103,11 +103,11 @@ t_pick	grid_digit(const t_grid *grid, int32_t *pending_row, int32_t digit,
 	return (PICK_TILE);
 }
 
-/* the workspace next to workspace (1-based) in direction dx, dy, edges
-** wrapping round like KWin's desktop grid; a workspace outside the grid
-** counts as 1 (sway-grid's rule, which this replaces) */
-int32_t	grid_wrap(int32_t columns, int32_t rows, int32_t workspace, int32_t dx,
-			int32_t dy)
+/* the workspace next to workspace (1-based) in direction dx, dy, held at
+** the grid's edges (the owner's choice: no 1 <-> 5); a workspace outside
+** the grid counts as 1 (sway-grid's rule, which this replaces) */
+int32_t	grid_neighbour(int32_t columns, int32_t rows, int32_t workspace,
+			int32_t dx, int32_t dy)
 {
 	int32_t	row;
 	int32_t	column;
@@ -117,7 +117,23 @@ int32_t	grid_wrap(int32_t columns, int32_t rows, int32_t workspace, int32_t dx,
 		workspace = 1;
 	row = (workspace - 1) / columns;
 	column = (workspace - 1) % columns;
-	column = ((column + dx) % columns + columns) % columns;
-	row = ((row + dy) % rows + rows) % rows;
+	column += dx;
+	row += dy;
+	if (column < 0)
+		column = 0;
+	if (column > columns - 1)
+		column = columns - 1;
+	if (row < 0)
+		row = 0;
+	if (row > rows - 1)
+		row = rows - 1;
 	return (row * columns + column + 1);
+}
+
+/* a switch from workspace from to to slides (decisions/006) when both are
+** tiles of the grid and they differ */
+bool	grid_slides(int32_t count, int32_t from, int32_t to)
+{
+	return (from >= 1 && from <= count && to >= 1 && to <= count
+		&& from != to);
 }

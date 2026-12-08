@@ -33,6 +33,34 @@ target_include_directories(vpointer PRIVATE ${vp_gen})
 target_link_libraries(vpointer PRIVATE PkgConfig::VP_WAYLAND)
 list(APPEND env "VPOINTER=$<TARGET_FILE:vpointer>")
 
+# tests/lib/shadowed: a window with a see-through border of its own drawing
+# (core/margin); xdg-shell's client code generated the same way
+pkg_get_variable(SH_PROTOCOLS wayland-protocols pkgdatadir)
+set(sh_xml ${SH_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
+set(sh_gen ${CMAKE_CURRENT_BINARY_DIR}/shadowed-gen)
+file(MAKE_DIRECTORY ${sh_gen})
+add_custom_command(
+	OUTPUT ${sh_gen}/xdg-shell-client-protocol.h ${sh_gen}/xdg-shell.c
+	COMMAND ${VP_SCANNER} client-header ${sh_xml}
+		${sh_gen}/xdg-shell-client-protocol.h
+	COMMAND ${VP_SCANNER} private-code ${sh_xml} ${sh_gen}/xdg-shell.c
+	DEPENDS ${sh_xml})
+add_executable(shadowed lib/shadowed.c ${sh_gen}/xdg-shell-client-protocol.h
+	${sh_gen}/xdg-shell.c)
+target_include_directories(shadowed PRIVATE ${sh_gen})
+target_link_libraries(shadowed PRIVATE PkgConfig::VP_WAYLAND)
+list(APPEND env "SHADOWED=$<TARGET_FILE:shadowed>")
+
+# tests/lib/capfollow: one window's live frames, through sys/capture
+add_executable(capfollow lib/capfollow.c)
+target_link_libraries(capfollow PRIVATE gv_capture)
+list(APPEND env "CAPFOLLOW=$<TARGET_FILE:capfollow>")
+# tests/lib/capgpu: a window's GPU frames read back through EGL
+pkg_check_modules(TEST_EGL REQUIRED IMPORTED_TARGET egl glesv2 gbm)
+add_executable(capgpu lib/capgpu.c)
+target_link_libraries(capgpu PRIVATE gv_capture PkgConfig::TEST_EGL)
+list(APPEND env "CAPGPU=$<TARGET_FILE:capgpu>")
+
 # gv_tests(folder lib...): every test in tests/<folder>/, linked with libs
 function(gv_tests folder)
 	set(dir ${CMAKE_CURRENT_SOURCE_DIR}/${folder})
@@ -65,9 +93,11 @@ gv_tests(core/settings gv_settings)
 gv_tests(core/swaytext gv_swaytext)
 gv_tests(core/grid gv_grid m)
 gv_tests(core/spread gv_spread m)
+gv_tests(core/margin gv_margin m)
 gv_tests(sys/exec gv_exec)
 gv_tests(sys/ctl gv_ctl)
 gv_tests(sys/notify gv_notify)
+gv_tests(sys/swaystate gv_swaystate)
 gv_tests(sys/capture gv_capture gv_swayipc)
 gv_tests(cli)
 if(WITH_GUI)

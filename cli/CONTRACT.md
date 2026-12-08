@@ -16,8 +16,8 @@ gridview focus <con_id>                   focus a window (sway follows it)
 gridview move <con_id> <workspace>        move a window to a workspace
 gridview move-tile <from> <to>            move every window of a workspace
                                             (sticky ones stay)
-gridview go left|right|up|down [flags]    the neighbouring workspace, edges
-                                            wrapping (sway-grid's go)
+gridview go left|right|up|down [flags]    the neighbouring workspace, held
+                                            at the edges (sway-grid's go)
 gridview move left|right|up|down [flags]  take the focused window there and
                                             follow it (sway-grid's move)
 gridview where [flags]                    "row R col C" of the current one
@@ -29,7 +29,12 @@ gridview capture <con_id> <file.ppm>      one frame of a window, as the grid
 `open` gets the same flags. The window is `$GRIDVIEW_WINDOW`, else
 `gridview-window` next to this command, else on `PATH`.
 `switch`, `focus`, `move`, `move-tile` and `go` then ping the bar
-(`sys/notify`).
+(`sys/notify`). `go` and `switch` hand the switch to the running window,
+which slides there (`slide <workspace>`, decisions/006; `go` adds its step,
+`slide <workspace> <dx> <dy>`, so a press during a slide steps from where
+the slide is going) and pings the bar
+itself; they return once it has the line. With no window running they
+switch themselves; they never start one.
 
 ## Exit codes
 0 done; 1 sway or the window said no, or I/O failed; 2 bad usage;
@@ -52,7 +57,7 @@ line per tile: `tile <n> workspace <n> windows <n> stacks <n>`.
 
 ## Uses
 core/settings, core/grid, core/spread, core/swaytext, sys/swaystate,
-sys/ctl, sys/exec, sys/notify, sys/capture.
+sys/ctl, sys/exec, sys/notify, sys/capture, core/margin.
 
 ## Behaviours (tests/cli/*.sh, against a headless sway)
 - **B1** `layout --json` of a known tree gives its tiles and windows, and
@@ -61,11 +66,14 @@ sys/ctl, sys/exec, sys/notify, sys/capture.
 - **B3** `focus <id>` of a window on another workspace makes it focused.
 - **B4** `move <id> 6` puts the window on workspace 6.
 - **B5** `capture <id> out.ppm` of a window on a hidden workspace writes a
-  PPM of the window's size that isn't one flat colour.
+  PPM of the window's size that isn't one flat colour; empty borders sway
+  copied around it are cut off (core/margin).
 - **B6** No `SWAYSOCK`: exit 3. A bad workspace or flag: exit 2.
 - **B7** `toggle` with no window running records `spawn: <window> <flags>`.
 - **B8** `move-tile 2 8` moves every window of workspace 2 to 8 and
   records the bar ping; `move-tile` of an empty workspace exits 1.
-- **B9** From workspace 1, `go left` goes to 5 and `where` says `row 1
-  col 5`; `move down` takes the focused window to 10 and follows it;
-  `go sideways` exits 2.
+- **B9** From workspace 1, `go left` stays on 1 (the edge holds) and
+  `go right` goes to 2, `where` saying `row 1 col 2`; `move down` takes
+  the focused window to 7 and follows it; `go sideways` exits 2.
+- **B10** With a window running, `go right` sends it `slide 2` and sway
+  switches (tests/gui/slide.sh).

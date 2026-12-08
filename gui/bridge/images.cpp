@@ -8,44 +8,58 @@
 #define IMAGES_ICON_PX 64
 
 ThumbProvider::ThumbProvider()
-	: QQuickImageProvider(QQuickImageProvider::Image)
+	: QQuickImageProvider(QQuickImageProvider::Texture),
+	m_textures(std::make_shared<GpuTextures>())
 {
 }
 
 /* the id is "<conId>?<generation>"; the generation only defeats QML's
-** cache from one open to the next */
-QImage	ThumbProvider::requestImage(const QString &id, QSize *size,
-			const QSize &requested)
+** cache from one frame to the next */
+QQuickTextureFactory	*ThumbProvider::requestTexture(const QString &id,
+							QSize *size, const QSize &requested)
 {
 	QMutexLocker	lock(&m_lock);
-	QImage			image;
+	Thumb			thumb;
 
 	(void)requested;
-	image = m_images.value(id.section('?', 0, 0).toLongLong());
+	thumb = m_thumbs.value(id.section('?', 0, 0).toLongLong());
+	if (thumb.gpu != nullptr)
+	{
+		if (size != nullptr)
+			*size = QSize(thumb.gpu->frame().width,
+					thumb.gpu->frame().height);
+		return (new GpuTextureFactory(thumb.gpu, m_textures));
+	}
+	if (thumb.image.isNull())
+		return (nullptr);
 	if (size != nullptr)
-		*size = image.size();
-	return (image);
+		*size = thumb.image.size();
+	return (QQuickTextureFactory::textureFactoryForImage(thumb.image));
 }
 
-void	ThumbProvider::set_all(const QHash<qint64, QImage> &images)
+void	ThumbProvider::set_some(const QHash<qint64, Thumb> &thumbs)
 {
 	QMutexLocker	lock(&m_lock);
 
-	m_images = images;
+	m_thumbs.insert(thumbs);
 }
 
-void	ThumbProvider::set_some(const QHash<qint64, QImage> &images)
+/* did a GPU frame fail to become a texture (decisions/005) */
+bool	ThumbProvider::gpu_failed() const
+{
+	return (m_textures->has_failed());
+}
+
+/* drops the frames of windows not in ids; the ones left */
+QList<qint64>	ThumbProvider::keep(const QSet<qint64> &ids)
 {
 	QMutexLocker	lock(&m_lock);
 
-	m_images.insert(images);
-}
-
-void	ThumbProvider::clear()
-{
-	QMutexLocker	lock(&m_lock);
-
-	m_images.clear();
+	m_thumbs.removeIf([&ids](const QHash<qint64, Thumb>::iterator &it)
+		{
+			return (!ids.contains(it.key()));
+		});
+	return (m_thumbs.keys());
 }
 
 IconProvider::IconProvider()

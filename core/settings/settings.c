@@ -39,7 +39,7 @@ void	settings_default(t_settings *s)
 	s->columns = 5;
 	s->rows = 5;
 	s->count = 0;
-	s->animation_ms = 300;
+	s->animation_ms = 200;
 }
 
 int	settings_take(t_settings *s, int argc, const char *const *argv, int at)

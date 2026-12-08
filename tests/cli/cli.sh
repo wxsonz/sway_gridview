@@ -66,10 +66,12 @@ check "B8 none left on 2" '"$GRIDVIEW" layout | sed -n 2p | grep -q "windows 0"'
 # B9 (sway-grid's verbs)
 swaymsg -q 'workspace number 1'
 "$GRIDVIEW" go left
-check "B9 go left from 1: 5" '[ "$("$GRIDVIEW" where)" = "row 1 col 5" ]'
-hsway_window carry 5
+check "B9 go left from 1: stays" '[ "$("$GRIDVIEW" where)" = "row 1 col 1" ]'
+"$GRIDVIEW" go right
+check "B9 go right: 2" '[ "$("$GRIDVIEW" where)" = "row 1 col 2" ]'
+hsway_window carry 2
 "$GRIDVIEW" move down
-check "B9 move down: on 10" '[ "$("$GRIDVIEW" where)" = "row 2 col 5" ] && "$GRIDVIEW" layout | sed -n 10p | grep -q "windows 1"'
+check "B9 move down: on 7" '[ "$("$GRIDVIEW" where)" = "row 2 col 2" ] && "$GRIDVIEW" layout | sed -n 7p | grep -q "windows 1"'
 "$GRIDVIEW" go sideways 2>/dev/null; check "B9 bad way: 2" '[ $? -eq 2 ]'
 
 # B7

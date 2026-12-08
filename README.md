@@ -15,14 +15,17 @@ pick them all.
 - hover a workspace and it tilts toward the pointer under a soft gloss; the
   window under the pointer lifts and shows its title
 - `gridview go left` / `gridview move left` switch workspaces across the
-  grid from a key binding, edges wrapping round, as KDE's do
+  grid from a key binding, stopping at the edges; with the
+  window running, `go` and `switch` slide there as KDE's desktops do: both
+  workspaces move together with their windows, live up to the key press
 
 ## Install
 Needs sway 1.11 or newer (for window capture), Qt 6.5+ with Qt Quick and
 Qt Shader Tools, [LayerShellQt](https://invent.kde.org/plasma/layer-shell-qt),
-cmake and a C17/C++17 compiler. On Arch:
+GBM, libdrm and EGL (window pictures stay on the GPU where they can), cmake
+and a C17/C++17 compiler. On Arch:
 ```sh
-pacman -S --needed sway qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt cmake
+pacman -S --needed sway qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt mesa libdrm libglvnd cmake
 make install            # gridview and gridview-window into ~/.local/bin
 ```
 
@@ -30,7 +33,8 @@ make install            # gridview and gridview-window into ~/.local/bin
 In `~/.config/sway/config`:
 ```
 exec ~/.local/bin/gridview-window
-bindsym $mod+Tab exec ~/.local/bin/gridview toggle
+# --no-repeat: sway repeats a held binding, and a repeat would close it again
+bindsym --no-repeat $mod+Tab exec ~/.local/bin/gridview toggle
 
 # optional: move around the grid, and take the focused window along
 bindsym $mod+Ctrl+Left exec ~/.local/bin/gridview go left
@@ -45,7 +49,7 @@ toggle` starts it if it isn't. Flags, given to both:
 | `--columns N`, `--rows N` | 5, 5 | the grid's size |
 | `--count N` | columns x rows | how many workspaces it shows |
 | `--allowed-output NAME` | any | open the grid only on this output |
-| `--animation-ms N` | 300 | zoom time; 0 for none |
+| `--animation-ms N` | 200 | zoom time; 0 for none |
 
 `gridview where` prints `row R col C` of the current workspace, for a status
 bar. After every switch `gridview` sends `SIGUSR1` to a process named
@@ -64,7 +68,9 @@ gridview move-tile <from> <to>            move every window of a workspace
 gridview layout [--json]                  the grid as it will be drawn
 gridview capture <con_id> <file.ppm>      one captured frame of a window
 ```
-`GRIDVIEW_TRACE=1 gridview-window` prints how long each open takes.
+`GRIDVIEW_TRACE=1 gridview-window` prints how long each open and slide
+takes. The slide takes 0.75 times `--animation-ms` (150 ms by default); `--animation-ms 0` turns
+it off with the zoom.
 
 ## Develop
 `make check` builds with gcc and clang, runs every test (also under ASan and
@@ -73,7 +79,7 @@ temporary home, so they never touch your session; a virtual pointer drives
 the drag tests.
 
 - `core/` plain C with no I/O: the grid, the window spread, sway's JSON and
-  commands
+  commands, the empty borders cut off a window's frame
 - `sys/` the edges: sway's socket, window capture, the window's control
   socket, notifications
 - `cli/` `gridview`, the command; every action goes through it

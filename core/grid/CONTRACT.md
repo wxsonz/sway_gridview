@@ -15,6 +15,10 @@ Only the `t_grid` and the pending row the caller passes in.
   row, like `~/.local/bin/sway-grid`.
 - `grid.delay[i]`: 0..0.45, the share of the open animation tile `i` waits,
   growing with its distance from the focused tile (the ripple)
+- `grid_slides(count, from, to) -> bool`: a switch between these
+  workspaces slides (decisions/006)
+- `grid_neighbour(columns, rows, workspace, dx, dy) -> workspace`: the
+  workspace `go`/`move` goes to; held at the edges
 - `grid_step(&grid, from, dx, dy) -> index`: the tile an arrow key moves to;
   `from` -1 starts at the focused tile; no wrapping
 - `grid_digit(&grid, &pending_row, digit, &index) -> t_pick`: two digits,
@@ -39,6 +43,8 @@ Only the `t_grid` and the pending row the caller passes in.
   `PICK_NONE` (a second digit also clears the row); 0 is never a pick.
 - **B7** When `count` is less than `columns * rows`, the missing tiles are
   never placed or picked.
-- **B8** `grid_wrap` gives the neighbouring workspace, edges wrapping round
-  (left of 1 is 5, up from 2 is 22 on 5x5); a workspace outside the grid
-  counts as 1.
+- **B8** `grid_neighbour` gives the neighbouring workspace, held at the
+  edges (left of 1 is 1, up from 2 is 2 on 5x5: no wrapping); a workspace
+  outside the grid counts as 1.
+- **B9** `grid_slides` is true only for two different workspaces both in
+  1..count.

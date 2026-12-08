@@ -17,9 +17,12 @@ qt_add_resources(gv_gui gridview_qml PREFIX /gridview
 	BASE ${CMAKE_CURRENT_SOURCE_DIR}/qml FILES ${qml})
 qt_add_shaders(gv_gui gridview_shaders PREFIX /gridview
 	BASE ${CMAKE_CURRENT_SOURCE_DIR}/shaders FILES ${shaders})
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
 target_link_libraries(gv_gui PUBLIC Qt6::Quick LayerShellQt::Interface
-	gv_settings gv_grid gv_spread gv_swaytext gv_swaystate gv_ctl gv_notify
-	gv_capture m)
+	PkgConfig::EGL
+	gv_settings gv_grid gv_spread gv_margin gv_swaytext gv_swaystate gv_ctl
+	gv_notify gv_capture m)
 
 add_executable(gridview-window ${CMAKE_CURRENT_SOURCE_DIR}/bridge/main.cpp)
 target_link_libraries(gridview-window PRIVATE gv_gui)

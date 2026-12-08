@@ -21,7 +21,7 @@ int	main(void)
 	/* B1 */
 	settings_default(&s);
 	GV_CHECK(settings_finish(&s) == ERR_OK && s.columns == 5 && s.rows == 5
-		&& s.count == 25 && s.animation_ms == 300
+		&& s.count == 25 && s.animation_ms == 200
 		&& s.allowed_output[0] == '\0', "B1 defaults");
 	/* B2 */
 	GV_CHECK(take(&s, "--columns", "4") == 2 && s.columns == 4, "B2 columns");

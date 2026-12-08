@@ -18,7 +18,7 @@ FocusScope {
     readonly property var focusTile: grid.focusIndex >= 0 && grid.focusIndex < grid.tiles.length
         ? grid.tiles[grid.focusIndex] : ({ x: 0, y: 0, w: screenWidth, h: screenHeight })
     readonly property real tileRadius: 10
-    readonly property color focusColor: "#3daee9"
+    readonly property color focusColor: grid.accentColor
 
     // 0 = the current workspace fills the screen with its windows where they
     // really are, 1 = the grid with every workspace's stacks spread out
@@ -36,6 +36,106 @@ FocusScope {
     readonly property real zoomScaleY: Math.pow(fullScaleY, 1 - progress)
     readonly property real zoomFractionX: fullScaleX > 1 ? (fullScaleX - zoomScaleX) / (fullScaleX - 1) : 1
     readonly property real zoomFractionY: fullScaleY > 1 ? (fullScaleY - zoomScaleY) / (fullScaleY - 1) : 1
+
+    // the slide's camera (bridge B17), in tile coordinates: per axis a lead
+    // spring goes toward camTarget and the camera's spring follows the lead,
+    // both critically damped. Two in a row ease in and out (one alone jumps
+    // to full speed in a few ms); a new target mid-way keeps the speeds they
+    // have, so presses chain and turn. springOmega puts a desktop's width
+    // within 1.5 screen px at animationMs (the 13.74 solves
+    // (1 + x + x^2/2 + x^3/6) e^-x = 1.5 / 2560)
+    readonly property real springOmega: 13.74 / Math.max(0.001, grid.animationMs / 1000)
+    // no faster than one press goes: from rest a step d peaks at 0.224 w d.
+    // Without it a run of presses (wasd spam) piled up speed, as the pull
+    // grows with the distance left and a turn keeps the speed it had
+    readonly property real camMaxVelX: springOmega * focusTile.w * 1.1 * 0.224
+    readonly property real camMaxVelY: springOmega * focusTile.h * 1.1 * 0.224
+    property real leadPosX: 0
+    property real leadPosY: 0
+    property real leadVelX: 0
+    property real leadVelY: 0
+    property real camPosX: 0
+    property real camPosY: 0
+    property real camVelX: 0
+    property real camVelY: 0
+    property point camTarget
+    readonly property real camX: grid.sliding ? camPosX : focusTile.x
+    readonly property real camY: grid.sliding ? camPosY : focusTile.y
+
+    // x'' = -w^2 (x - target) - 2 w x', solved exactly over dt: [x, v]
+    function springStep(x, v, target, dt) {
+        const w = springOmega;
+        const e = Math.exp(-w * dt);
+        const c1 = x - target;
+        const c2 = v + w * c1;
+        return [target + (c1 + c2 * dt) * e, (c2 - w * (c1 + c2 * dt)) * e];
+    }
+
+    // a spring step [x, v] from x0 held to the speed limit vMax
+    function capStep(x0, step, vMax, dt) {
+        const limit = vMax * dt;
+        return [x0 + Math.max(-limit, Math.min(limit, step[0] - x0)),
+            Math.max(-vMax, Math.min(vMax, step[1]))];
+    }
+
+    FrameAnimation {
+        id: spring
+        onTriggered: {
+            // in steps of 2 ms or less, as the camera chases where the lead
+            // is along the way, not where it ends the frame
+            const n = Math.max(1, Math.ceil(frameTime / 0.002));
+            const dt = frameTime / n;
+            let lx = [root.leadPosX, root.leadVelX];
+            let ly = [root.leadPosY, root.leadVelY];
+            let ax = [root.camPosX, root.camVelX];
+            let ay = [root.camPosY, root.camVelY];
+            for (let i = 0; i < n; i++) {
+                lx = root.springStep(lx[0], lx[1], root.camTarget.x, dt);
+                ly = root.springStep(ly[0], ly[1], root.camTarget.y, dt);
+                ax = root.capStep(ax[0], root.springStep(ax[0], ax[1], lx[0], dt), root.camMaxVelX, dt);
+                ay = root.capStep(ay[0], root.springStep(ay[0], ay[1], ly[0], dt), root.camMaxVelY, dt);
+            }
+            root.leadPosX = lx[0];
+            root.leadVelX = lx[1];
+            root.leadPosY = ly[0];
+            root.leadVelY = ly[1];
+            root.camPosX = ax[0];
+            root.camVelX = ax[1];
+            root.camPosY = ay[0];
+            root.camVelY = ay[1];
+            // there: within 1.5 screen px, and slow, then exactly there
+            const near = Math.abs(ax[0] - root.camTarget.x) * root.fullScaleX < 1.5
+                && Math.abs(ay[0] - root.camTarget.y) * root.fullScaleY < 1.5
+                && Math.abs(ax[1]) * root.fullScaleX < 60 && Math.abs(ay[1]) * root.fullScaleY < 60;
+            if (near) {
+                root.camPosX = root.camTarget.x;
+                root.camPosY = root.camTarget.y;
+                stop();
+                root.grid.slideDone();
+            }
+        }
+    }
+
+    Connections {
+        target: root.grid
+        function onSlideChanged() {
+            const to = root.grid.tiles[root.grid.slideTo];
+            if (!root.grid.sliding || !to) {
+                spring.stop();
+                return;
+            }
+            // the start, from rest on the old tile; a turn keeps its speed
+            if (!spring.running) {
+                const from = root.grid.tiles[root.grid.slideFrom] ?? root.focusTile;
+                root.camPosX = root.leadPosX = from.x;
+                root.camPosY = root.leadPosY = from.y;
+                root.camVelX = root.leadVelX = 0;
+                root.camVelY = root.leadVelY = 0;
+            }
+            root.camTarget = Qt.point(to.x, to.y);
+            spring.start();
+        }
+    }
 
     // drags happen only with the grid at rest, where the zoom is the identity
     readonly property bool atRest: grid.shown && progress >= 1
@@ -252,6 +352,8 @@ FocusScope {
         y: -root.grid.areaY
         width: root.screenWidth
         height: root.screenHeight
+        // a slide takes no clicks (bridge B17)
+        enabled: !root.grid.sliding
 
         // the output's background, as swaybg draws it, once behind every tile
         Rectangle {
@@ -287,8 +389,8 @@ FocusScope {
                     yScale: root.zoomScaleY
                 },
                 Translate {
-                    x: (root.zoomFractionX - root.zoomScaleX) * root.focusTile.x
-                    y: (root.zoomFractionY - root.zoomScaleY) * root.focusTile.y
+                    x: (root.zoomFractionX - root.zoomScaleX) * root.camX
+                    y: (root.zoomFractionY - root.zoomScaleY) * root.camY
                 }
             ]
 
@@ -301,6 +403,7 @@ FocusScope {
                 Tile {
                     grid: root.grid
                     progress: root.progress
+                    sliding: root.grid.sliding
                     screenWidth: root.screenWidth
                     screenHeight: root.screenHeight
                     tileRadius: root.tileRadius
@@ -399,7 +502,7 @@ FocusScope {
                 radius: root.tileRadius
                 color: Qt.rgba(0, 0, 0, 0.5)
                 border.width: 2
-                border.color: root.canDropTile ? root.focusColor : Qt.rgba(1, 1, 1, 0.25)
+                border.color: root.canDropTile ? root.focusColor : Qt.alpha(root.grid.textColor, 0.25)
                 Behavior on border.color { ColorAnimation { duration: 100 } }
             }
 

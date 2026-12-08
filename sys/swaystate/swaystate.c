@@ -29,10 +29,12 @@ t_err	swaystate_tree(t_tree *tree)
 	return (err);
 }
 
+/* get_config gives the main file only: its includes are read in here */
 t_err	swaystate_background(const char *output, t_background *bg)
 {
 	t_buffers	b;
 	char		*config;
+	char		*whole;
 	const char	*home;
 	t_err		err;
 
@@ -45,11 +47,16 @@ t_err	swaystate_background(const char *output, t_background *bg)
 	}
 	if (err == ERR_OK)
 		err = swaytext_config(&b.json, config, b.reply.len + 1);
+	whole = NULL;
+	if (err == ERR_OK && swaystate_include(config, &whole) != ERR_OK)
+		whole = NULL;
 	if (err == ERR_OK)
 	{
 		home = getenv("HOME");
-		swaytext_background(config, output, home != NULL ? home : "", bg);
+		swaytext_background(whole != NULL ? whole : config, output,
+			home != NULL ? home : "", bg);
 	}
+	free(whole);
 	free(config);
 	let_go(&b);
 	return (err);

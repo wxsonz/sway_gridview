@@ -1,6 +1,7 @@
 # 003 Frames come through a Wayland connection of our own, in shm
 
-Status: accepted
+Status: accepted; one frame per open became live frames in 004, and
+frames stay on the GPU where they can in 005
 Date: 2026-12-04
 
 ## Context

@@ -11,5 +11,6 @@
 t_err	swaystate_tree(t_tree *tree);
 t_err	swaystate_background(const char *output, t_background *bg);
 t_err	swaystate_run(const char *command);
+t_err	swaystate_include(const char *config, char **out);
 
 #endif

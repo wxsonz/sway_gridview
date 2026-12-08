@@ -42,8 +42,9 @@ typedef enum e_pick
 
 void	grid_place(const t_grid_input *input, t_grid *grid);
 int32_t	grid_step(const t_grid *grid, int32_t from, int32_t dx, int32_t dy);
-int32_t	grid_wrap(int32_t columns, int32_t rows, int32_t workspace, int32_t dx,
-			int32_t dy);
+int32_t	grid_neighbour(int32_t columns, int32_t rows, int32_t workspace,
+			int32_t dx, int32_t dy);
+bool	grid_slides(int32_t count, int32_t from, int32_t to);
 t_pick	grid_digit(const t_grid *grid, int32_t *pending_row, int32_t digit,
 			int32_t *index);
 

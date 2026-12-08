@@ -6,12 +6,15 @@
 # include <QColor>
 # include <QElapsedTimer>
 # include <QObject>
+# include <QTimer>
 # include <QUrl>
 # include <QList>
 # include <QVariantList>
 
 # include <memory>
-# include <mutex>
+
+# include "palette.h"
+# include "worker.h"
 
 extern "C"
 {
@@ -22,7 +25,9 @@ extern "C"
 
 class QQuickView;
 class ThumbProvider;
+struct Thumb;
 struct s_open;
+struct s_live;
 
 class GridBridge : public QObject
 {
@@ -44,9 +49,16 @@ class GridBridge : public QObject
 	Q_PROPERTY(QColor bgColor READ bgColor NOTIFY layoutChanged)
 	Q_PROPERTY(QUrl bgImage READ bgImage NOTIFY layoutChanged)
 	Q_PROPERTY(int bgMode READ bgMode NOTIFY layoutChanged)
+	Q_PROPERTY(QColor accentColor READ accentColor NOTIFY layoutChanged)
+	Q_PROPERTY(QColor cardColor READ cardColor NOTIFY layoutChanged)
+	Q_PROPERTY(QColor textColor READ textColor NOTIFY layoutChanged)
+	Q_PROPERTY(QColor captionColor READ captionColor NOTIFY layoutChanged)
 	Q_PROPERTY(qreal spacing READ spacing CONSTANT)
 	Q_PROPERTY(qreal padding READ padding CONSTANT)
 	Q_PROPERTY(qreal iconSize READ iconSize CONSTANT)
+	Q_PROPERTY(bool sliding READ sliding NOTIFY slideChanged)
+	Q_PROPERTY(int slideFrom READ slideFrom NOTIFY slideChanged)
+	Q_PROPERTY(int slideTo READ slideTo NOTIFY slideChanged)
 
 public:
 	GridBridge(const t_settings &settings, ThumbProvider *thumbs);
@@ -70,9 +82,16 @@ public:
 	QColor			bgColor() const { return (m_bg_color); }
 	QUrl			bgImage() const { return (m_bg_image); }
 	int				bgMode() const { return (m_bg_mode); }
+	QColor			accentColor() const { return (m_palette.accent); }
+	QColor			cardColor() const { return (m_palette.card); }
+	QColor			textColor() const { return (m_palette.text); }
+	QColor			captionColor() const { return (m_palette.caption); }
 	qreal			spacing() const { return (GRID_SPACING_PX); }
 	qreal			padding() const;
 	qreal			iconSize() const;
+	bool			sliding() const { return (m_is_sliding); }
+	int				slideFrom() const { return (m_slide_from); }
+	int				slideTo() const { return (m_slide_to); }
 	void			setSelectedIndex(int index);
 
 	Q_INVOKABLE void	switchTo(int index);
@@ -85,6 +104,7 @@ public:
 	Q_INVOKABLE QVariantMap	dragLayout(int index, qint64 conId, int over);
 	Q_INVOKABLE void	moveWindow(qint64 conId, int to);
 	Q_INVOKABLE void	moveTile(int from, int to);
+	Q_INVOKABLE void	slideDone();
 
 signals:
 	void	shownChanged();
@@ -92,6 +112,7 @@ signals:
 	void	selectedIndexChanged();
 	void	quitRequested();
 	void	thumbsChanged();
+	void	slideChanged();
 
 private:
 	enum e_state
@@ -99,24 +120,31 @@ private:
 		STATE_CLOSED,
 		STATE_OPENING,
 		STATE_OPEN,
-		STATE_CLOSING
+		STATE_CLOSING,
+		STATE_SLIDING
 	};
 
+	void	warm();
 	void	open();
 	void	opened(std::shared_ptr<s_open> state);
+	void	lay_out(std::shared_ptr<s_open> state);
+	void	slide(int32_t workspace, int32_t dx, int32_t dy);
+	void	slid(std::shared_ptr<s_open> state);
+	void	switch_sway(int32_t workspace);
+	void	start_reading(int32_t also_workspace);
 	void	show_on(const QString &output);
+	void	place_on(const QString &output);
 	void	set_shown(bool is_shown);
 	void	send_sway(const QString &command);
 	void	build_tiles();
 	int		find_window(qint64 con_id) const;
-	void	refresh(const QByteArray &command, QList<qint64> moved);
-	void	recapture(QList<qint64> moved);
-	void	take_thumbs(const QHash<qint64, QImage> &images);
+	void	refresh(const QByteArray &command);
+	void	pump_live();
+	void	take_thumbs(const QHash<qint64, Thumb> &thumbs);
 
 	t_settings		m_settings;
 	ThumbProvider	*m_thumbs;
 	QQuickView		*m_view;
-	t_capture		*m_capture;
 	e_state			m_state;
 	bool			m_shown;
 	t_grid			m_grid;
@@ -129,13 +157,35 @@ private:
 	QVariantList	m_tiles;
 	QColor			m_bg_color;
 	QUrl			m_bg_image;
+	/* read at each open, off the GUI thread (B15) */
+	Palette			m_palette;
 	int				m_bg_mode;
 	QString			m_output;
+	/* the slide (B17): the workspace it goes to (the last asked), and once
+	** shown, the pan's two tile indexes */
+	int32_t			m_slide_workspace;
+	bool			m_is_sliding;
+	int				m_slide_from;
+	int				m_slide_to;
 	QElapsedTimer	m_clock;
+	/* GRIDVIEW_TRACE: the longest gap between frames while closing */
+	QElapsedTimer	m_frame_clock;
+	qint64			m_longest_frame_ms;
 	std::shared_ptr<s_open>	m_open;
 	QVariantMap		m_thumb_urls;
-	std::mutex		m_capture_lock;
 	bool			m_is_tracing;
+	/* frames on the GPU (B13): Qt draws with OpenGL, and no import failed */
+	bool			m_is_gpu;
+	/* live frames (decisions/004): the tick, a pump on its way, and how
+	** many frames came since the open (for GRIDVIEW_TRACE) */
+	QTimer			m_live_timer;
+	bool			m_is_pumping;
+	int				m_live_frames;
+	/* the capture connection and the windows it follows: the worker's
+	** alone */
+	std::unique_ptr<s_live>	m_live;
+	/* sway, the capture connection (m_live) and audio-hud, in order */
+	Worker			m_worker;
 };
 
 #endif

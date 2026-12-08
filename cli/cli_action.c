@@ -2,8 +2,10 @@
 ** exit code of each error. cli/CONTRACT.md */
 #include "cli/cli.h"
 #include "core/grid/grid.h"
+#include "core/margin/margin.h"
 #include "core/swaytext/swaytext.h"
 #include "sys/capture/capture.h"
+#include "sys/ctl/ctl.h"
 #include "sys/notify/notify.h"
 #include "sys/swaystate/swaystate.h"
 
@@ -18,18 +20,17 @@
 #define CLI_CAPTURE_MS 2000
 
 static bool	read_number(const char *text, int64_t max, int64_t *out);
+static int	go_to(int32_t workspace, int32_t dx, int32_t dy);
 static int	run(const char *command);
-static int	write_ppm(const t_frame *frame, const char *path);
+static int	write_ppm(const t_frame *frame, t_crop crop, const char *path);
 
 int	cli_switch(const char *workspace)
 {
-	char	command[CLI_COMMAND_CAP];
 	int64_t	number;
 
 	if (!read_number(workspace, GV_TILE_CAP, &number))
 		return (CLI_USAGE);
-	swaytext_switch((int32_t)number, command, sizeof(command));
-	return (run(command));
+	return (go_to((int32_t)number, 0, 0));
 }
 
 int	cli_focus(const char *con_id)
@@ -59,35 +60,42 @@ int	cli_move(const char *con_id, const char *workspace)
 /* every window of one workspace to another (the grid's tile drag) */
 int	cli_move_tile(const char *from, const char *to)
 {
-	static char	command[CLI_TILE_COMMAND_CAP];
-	t_tree		*tree;
-	int64_t		a;
-	int64_t		b;
-	t_err		err;
+	char	*command;
+	t_tree	*tree;
+	int64_t	a;
+	int64_t	b;
+	t_err	err;
+	int		code;
 
 	if (!read_number(from, GV_TILE_CAP, &a)
 		|| !read_number(to, GV_TILE_CAP, &b))
 		return (CLI_USAGE);
+	/* 1. the tree, and the one line of moves it gives */
 	tree = malloc(sizeof(*tree));
-	if (tree == NULL)
-		return (cli_exit_code(ERR_NO_SPACE));
-	err = swaystate_tree(tree);
+	command = malloc(CLI_TILE_COMMAND_CAP);
+	err = ERR_NO_SPACE;
+	if (tree != NULL && command != NULL)
+		err = swaystate_tree(tree);
 	if (err == ERR_OK)
 		err = swaytext_move_tile(tree, (int32_t)a, (int32_t)b, command,
-				sizeof(command));
+				CLI_TILE_COMMAND_CAP);
 	free(tree);
+	/* 2. that line to sway */
 	if (err == ERR_NOT_FOUND)
 	{
 		fprintf(stderr, "gridview: nothing to move on %s\n", from);
-		return (CLI_FAILED);
+		code = CLI_FAILED;
 	}
-	if (err != ERR_OK)
-		return (cli_exit_code(err));
-	return (run(command));
+	else if (err != ERR_OK)
+		code = cli_exit_code(err);
+	else
+		code = run(command);
+	free(command);
+	return (code);
 }
 
 /* sway-grid's verbs on the grid of settings: go and move (the focused
-** window, followed) to the neighbouring workspace, edges wrapping; where
+** window, followed) to the neighbouring workspace, held at the edges; where
 ** prints "row R col C" of the current one, for the bar */
 int	cli_grid(const t_settings *settings, const char *verb, const char *way)
 {
@@ -97,6 +105,8 @@ int	cli_grid(const t_settings *settings, const char *verb, const char *way)
 	t_tree	*tree;
 	int32_t	current;
 	int32_t	to;
+	int32_t	dx;
+	int32_t	dy;
 	size_t	i;
 	t_err	err;
 
@@ -105,11 +115,13 @@ int	cli_grid(const t_settings *settings, const char *verb, const char *way)
 	if (tree == NULL)
 		return (cli_exit_code(ERR_NO_SPACE));
 	err = swaystate_tree(tree);
-	current = tree->focused_workspace;
+	current = 0;
+	if (err == ERR_OK)
+		current = tree->focused_workspace;
 	free(tree);
 	if (err != ERR_OK)
 		return (cli_exit_code(err));
-	current = grid_wrap(settings->columns, settings->rows, current, 0, 0);
+	current = grid_neighbour(settings->columns, settings->rows, current, 0, 0);
 	if (strcmp(verb, "where") == 0)
 	{
 		printf("row %d col %d\n", (current - 1) / settings->columns + 1,
@@ -118,54 +130,76 @@ int	cli_grid(const t_settings *settings, const char *verb, const char *way)
 	}
 	/* 2. the neighbour, and the command */
 	to = 0;
+	dx = 0;
+	dy = 0;
 	for (i = 0; i < sizeof(ways) / sizeof(ways[0]); i++)
 	{
 		if (way != NULL && strcmp(way, ways[i].name) == 0)
-			to = grid_wrap(settings->columns, settings->rows, current,
-					ways[i].dx, ways[i].dy);
+		{
+			dx = ways[i].dx;
+			dy = ways[i].dy;
+			to = grid_neighbour(settings->columns, settings->rows, current,
+					dx, dy);
+		}
 	}
 	if (to == 0)
 		return (CLI_USAGE);
 	if (strcmp(verb, "go") == 0)
-		swaytext_switch(to, command, sizeof(command));
-	else
-		swaytext_take(to, command, sizeof(command));
+		return (go_to(to, dx, dy));
+	swaytext_take(to, command, sizeof(command));
 	return (run(command));
 }
 
 int	cli_capture(const char *con_id, const char *path)
 {
-	t_tree		tree;
+	t_tree		*tree;
 	t_capture	*cap;
 	t_frame		frame;
+	char		toplevel[GV_TOPLEVEL_ID_CAP];
+	t_rect		window;
+	const char	*ids[1];
 	int64_t		id;
 	t_err		err;
 	int			code;
 
 	if (!read_number(con_id, INT32_MAX, &id))
 		return (CLI_USAGE);
-	/* 1. the window's toplevel identifier */
-	err = swaystate_tree(&tree);
-	if (err != ERR_OK)
-		return (cli_exit_code(err));
-	memset(&frame, 0, sizeof(frame));
+	/* 1. the window's toplevel identifier (the tree on the heap, like the
+	** other commands': it is about 80 KiB) */
+	tree = malloc(sizeof(*tree));
+	if (tree == NULL)
+		return (cli_exit_code(ERR_NO_SPACE));
+	err = swaystate_tree(tree);
+	toplevel[0] = '\0';
+	window = (t_rect){0, 0, 0, 0};
 	int32_t	i;
 
-	for (i = 0; i < tree.window_count; i++)
+	for (i = 0; err == ERR_OK && i < tree->window_count; i++)
 	{
-		if (tree.windows[i].con_id == id)
-			strcpy(frame.toplevel_id, tree.windows[i].toplevel_id);
+		if (tree->windows[i].con_id == id)
+		{
+			strcpy(toplevel, tree->windows[i].toplevel_id);
+			window = tree->windows[i].rect;
+		}
 	}
-	if (frame.toplevel_id[0] == '\0')
+	free(tree);
+	if (err != ERR_OK)
+		return (cli_exit_code(err));
+	if (toplevel[0] == '\0')
 	{
 		fprintf(stderr, "gridview: no window %s\n", con_id);
 		return (CLI_FAILED);
 	}
-	/* 2. one frame of it, into the file */
+	/* 2. its first frame, cut to the window (core/margin), into the
+	** file */
 	err = capture_open(&cap);
 	if (err != ERR_OK)
 		return (cli_exit_code(err));
-	err = capture_grab(cap, &frame, 1, CLI_CAPTURE_MS);
+	memset(&frame, 0, sizeof(frame));
+	ids[0] = toplevel;
+	err = capture_watch(cap, ids, 1, 1);
+	if (err == ERR_OK)
+		err = capture_pump(cap, &frame, 1, CLI_CAPTURE_MS);
 	code = cli_exit_code(err);
 	if (err == ERR_OK && !frame.is_ready)
 	{
@@ -173,7 +207,9 @@ int	cli_capture(const char *con_id, const char *path)
 		code = CLI_FAILED;
 	}
 	if (frame.is_ready)
-		code = write_ppm(&frame, path);
+		code = write_ppm(&frame, margin_crop_pixels(frame.pixels,
+				frame.stride, frame.width, frame.height, window.w,
+				window.h), path);
 	capture_frame_free(&frame);
 	capture_close(cap);
 	return (code);
@@ -240,6 +276,27 @@ static bool	read_number(const char *text, int64_t max, int64_t *out)
 }
 
 /* one command to sway, then the bar's ping */
+/* the running window slides there and switches itself (decisions/006);
+** a step (dx, dy not both 0) it takes from where a slide on its way is
+** going, as sway hasn't switched yet. With no window, the switch from
+** here */
+static int	go_to(int32_t workspace, int32_t dx, int32_t dy)
+{
+	char	command[CLI_COMMAND_CAP];
+	t_err	err;
+
+	if (dx != 0 || dy != 0)
+		snprintf(command, sizeof(command), "slide %d %d %d", workspace, dx,
+			dy);
+	else
+		snprintf(command, sizeof(command), "slide %d", workspace);
+	err = ctl_send(command);
+	if (err != ERR_NO_DAEMON)
+		return (cli_exit_code(err));
+	swaytext_switch(workspace, command, sizeof(command));
+	return (run(command));
+}
+
 static int	run(const char *command)
 {
 	t_err	err;
@@ -250,8 +307,9 @@ static int	run(const char *command)
 	return (cli_exit_code(err));
 }
 
-/* the frame as a binary PPM: R, G, B, whichever order it is in memory */
-static int	write_ppm(const t_frame *frame, const char *path)
+/* the crop of the frame as a binary PPM: R, G, B, whichever order it is
+** in memory */
+static int	write_ppm(const t_frame *frame, t_crop crop, const char *path)
 {
 	FILE	*f;
 	int32_t	y;
@@ -264,15 +322,15 @@ static int	write_ppm(const t_frame *frame, const char *path)
 		perror(path);
 		return (CLI_FAILED);
 	}
-	fprintf(f, "P6\n%d %d\n255\n", frame->width, frame->height);
+	fprintf(f, "P6\n%d %d\n255\n", crop.w, crop.h);
 	red = frame->is_red_first ? 0 : 2;
-	for (y = 0; y < frame->height; y++)
+	for (y = crop.y; y < crop.y + crop.h; y++)
 	{
 		const uint8_t	*row;
 
 		row = frame->pixels + (size_t)y * (size_t)frame->stride;
 
-		for (x = 0; x < frame->width; x++)
+		for (x = crop.x; x < crop.x + crop.w; x++)
 		{
 			fputc(row[x * 4 + red], f);
 			fputc(row[x * 4 + 1], f);

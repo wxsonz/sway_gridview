@@ -10,7 +10,8 @@ The look: colours, radii, opacity, easing, the animation itself.
 `Main.qml` (the root of the overlay; needs the `grid` property, see
 gui/bridge/CONTRACT.md), `Tile.qml` (one workspace's tile) and
 `WindowThumb.qml` (one window in a tile), `SoftShadow.qml` (a shadow drawn
-by `gui/shaders/shadow.frag`); `gui/shaders/gloss.frag` is kde_simplegrid's.
+by `gui/shaders/shadow.frag`); `gui/shaders/gloss.frag` is kde_simplegrid's,
+`gui/shaders/reveal.frag` (a window's first frame appearing) is ours.
 
 ## Uses
 The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
@@ -18,7 +19,12 @@ The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
 ## Behaviours (PROOF-10: the human looks at these)
 - **B1** Open: the focused workspace's tile starts exactly over the desktop
   and zooms out (ease in-out, `animationMs`); the other tiles pop in one
-  after another outward from it; stacks fan out of their pile.
+  after another outward from it; stacks fan out of their pile. Every
+  window shows its picture from the start (the bridge's kept frames); one
+  that has none yet (opened since the last grid) is empty, its icon aside,
+  until its frame comes after the zoom, then fades in overexposed, settling
+  as its dots dither in (`gui/shaders/reveal.frag`). The software renderer
+  shows it at once.
 - **B2** Close: the same backwards, into the chosen tile.
 - **B3** A tab hidden behind another fades in, since it isn't on the desktop.
 - **B4** Keys: Esc closes; arrows move the selection; Enter or Space goes
@@ -38,6 +44,13 @@ The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
   and shows its title. Nothing tilts or lifts during a drag. One hover for
   the whole grid (Main's pointerArea); shaders need a GPU (the software
   renderer in the tests leaves shadows and gloss out).
+- **B9** Slide (the bridge's B17): the tiles at the zoom's start, every
+  workspace at full size; the camera goes from the old tile to the new on
+  a critically damped spring (as KWin's slide), within 1.5 px of a
+  desktop's width at 0.75 times `animationMs` (150 ms by default), so both
+  desktops move together with the grid's spacing between them. A new
+  target mid-way keeps the camera's speed and bends toward it. Nothing
+  takes clicks or keys meanwhile.
 
 ## Rules here
 - Layout, look, animation, input and timers only (APP-3). A decision goes in

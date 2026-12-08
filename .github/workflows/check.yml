@@ -24,25 +24,28 @@ jobs:
     steps:
       # sway, foot, grim, imagemagick: the headless sway the tests start
       # (tests/lib/hsway.sh) and the screenshots the window test compares;
+      # socat: the silent control client of tests/gui/control.sh;
       # ttf-dejavu: foot needs a font; qt6-wayland: the window is a Wayland
-      # client there
+      # client there; mesa, libdrm, libglvnd: GBM, the fourcc header and EGL
+      # for the GPU frames (decisions/005)
       - name: toolchain
         run: >
           pacman -Syu --noconfirm --needed git gcc clang make cmake pkgconf
           wayland wayland-protocols qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt
-          sway foot grim imagemagick ttf-dejavu procps-ng
+          mesa libdrm libglvnd
+          sway foot grim imagemagick socat ttf-dejavu procps-ng
       - uses: actions/checkout@v5
       # the checkout belongs to another user than the container's root
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # a test that skips (exit 77: no sway, no grim) is a check not run,
-      # so here it fails the job instead of passing quietly. The one
-      # exception: sys/capture/gpu.sh needs a GPU render node, which the
-      # runner doesn't have
+      # so here it fails the job instead of passing quietly. The
+      # exceptions: sys/capture/gpu.sh and gui/gpu.sh need a GPU render
+      # node, which the runner doesn't have
       - name: make check
         shell: bash
         run: |
           make check 2>&1 | tee check.log
           if grep -E '\*\*\*Skipped|Not Run' check.log \
-            | grep -v 'sys/capture/gpu\.sh'; then
+            | grep -vE '(sys/capture|gui)/gpu\.sh'; then
             echo "tests were skipped"; exit 1
           fi

@@ -7,7 +7,7 @@ Turn the grid's command-line flags into a `t_settings`.
 Only the `t_settings` the caller passes in.
 
 ## Publishes
-- `settings_default(&s)`: 5 columns, 5 rows, 25 tiles, 300 ms, any output
+- `settings_default(&s)`: 5 columns, 5 rows, 25 tiles, 200 ms, any output
   (the same 5x5 as `~/.local/bin/sway-grid` and KDE's grid)
 - `settings_take(&s, argc, argv, at) -> int`: reads the flag at `argv[at]`
   and its value. Returns the number of arguments used (2), 0 when `argv[at]`

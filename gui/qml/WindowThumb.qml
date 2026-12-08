@@ -1,7 +1,8 @@
 // gui/qml/WindowThumb.qml: one window in a tile: its captured frame with a
-// soft shadow, its app's icon under it, a lift and its title on hover, and
-// the glide from where it was on screen when a move or a drop changed the
-// layout. gui/qml/CONTRACT.md
+// soft shadow, its app's icon under it, a lift and its title on hover, the
+// glide from where it was on screen when a move or a drop changed the
+// layout, and the dithered fade its first frame comes in with when it had
+// none at the open. gui/qml/CONTRACT.md
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -69,7 +70,44 @@ Item {
         landAnimation.restart();
     }
 
-    Component.onCompleted: land()
+    Component.onCompleted: {
+        land();
+        // no picture yet (opened since the last grid): empty until its frame
+        // comes after the zoom, then faded in; the software renderer can't
+        // run the shader
+        if (thumb.grid.thumbs[key] === undefined && GraphicsInfo.api !== GraphicsInfo.Software) {
+            revealMix = 0;
+            giveUp.start();
+        }
+    }
+
+    // 0: nothing of it shown yet (its icon aside), 1: all of it
+    property real revealMix: 1
+    readonly property bool revealing: revealMix < 1
+
+    function startReveal() {
+        if (revealMix > 0 || revealAnimation.running) {
+            return;
+        }
+        giveUp.stop();
+        revealAnimation.restart();
+    }
+
+    NumberAnimation {
+        id: revealAnimation
+        target: thumb
+        property: "revealMix"
+        to: 1
+        duration: 350
+        easing.type: Easing.OutQuad
+    }
+
+    // a window that gives no frame comes in as a plain card, not never
+    Timer {
+        id: giveUp
+        interval: thumb.grid.animationMs + 600
+        onTriggered: thumb.startReveal()
+    }
 
     NumberAnimation {
         id: landAnimation
@@ -94,15 +132,16 @@ Item {
         corner: 4
         blur: thumb.lifted ? 24 : 12
         strength: thumb.lifted ? 0.6 : 0.45
-        opacity: thumb.progress
+        opacity: thumb.progress * thumb.revealMix
         Behavior on blur { NumberAnimation { duration: 150 } }
     }
 
     // no frame yet (or none to be had): a plain card
     Rectangle {
+        id: cardFace
         anchors.fill: parent
-        color: "#2a2a33"
-        visible: frame.status !== Image.Ready
+        color: thumb.grid.cardColor
+        visible: !thumb.revealing && frame.status !== Image.Ready
     }
 
     Image {
@@ -112,6 +151,27 @@ Item {
         smooth: true
         mipmap: true
         cache: false
+        visible: !thumb.revealing
+        onStatusChanged: {
+            if (status === Image.Ready) {
+                thumb.startReveal();
+            }
+        }
+    }
+
+    // the first frame coming in (gui/shaders/reveal.frag)
+    ShaderEffect {
+        id: revealEffect
+        anchors.fill: parent
+        visible: thumb.revealing && thumb.revealMix > 0
+        readonly property size size: Qt.size(width, height)
+        readonly property real reveal: thumb.revealMix
+        // the dither's dot, as the gloss's
+        readonly property real pixel: 4
+        readonly property real hasFrame: frame.status === Image.Ready ? 1 : 0
+        readonly property color card: cardFace.color
+        readonly property var source: frame
+        fragmentShader: "reveal.frag.qsb"
     }
 
     Image {
@@ -134,7 +194,7 @@ Item {
         width: Math.min(caption.implicitWidth, thumb.captionRoom) + 16
         height: caption.implicitHeight + 8
         radius: 4
-        color: Qt.rgba(0.12, 0.12, 0.16, 0.92)
+        color: Qt.alpha(thumb.grid.captionColor, 0.92)
 
         Text {
             id: caption
@@ -143,7 +203,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: thumb.modelData.title
-            color: "#dcd7ba"
+            color: thumb.grid.textColor
             font.pixelSize: 12
         }
     }

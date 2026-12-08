@@ -97,24 +97,37 @@ static void	test_keys(void)
 		"B7 no pick of a missing tile");
 }
 
-/* B8: 5x5, edges wrap */
-static void	test_wrap(void)
+/* B8: 5x5, held at the edges */
+static void	test_neighbour(void)
 {
-	GV_CHECK(grid_wrap(5, 5, 7, 1, 0) == 8 && grid_wrap(5, 5, 7, 0, 1) == 12,
-		"B8 right and down");
-	GV_CHECK(grid_wrap(5, 5, 1, -1, 0) == 5 && grid_wrap(5, 5, 2, 0, -1) == 22,
-		"B8 edges wrap");
-	GV_CHECK(grid_wrap(5, 5, 25, 1, 0) == 21 && grid_wrap(5, 5, 25, 0, 1) == 5,
-		"B8 the last one wraps too");
-	GV_CHECK(grid_wrap(5, 5, 0, 1, 0) == 2 && grid_wrap(5, 5, 40, 0, 0) == 1,
+	GV_CHECK(grid_neighbour(5, 5, 7, 1, 0) == 8
+		&& grid_neighbour(5, 5, 7, 0, 1) == 12, "B8 right and down");
+	GV_CHECK(grid_neighbour(5, 5, 1, -1, 0) == 1
+		&& grid_neighbour(5, 5, 2, 0, -1) == 2
+		&& grid_neighbour(5, 5, 5, 1, 0) == 5, "B8 edges hold");
+	GV_CHECK(grid_neighbour(5, 5, 25, 1, 0) == 25
+		&& grid_neighbour(5, 5, 25, 0, 1) == 25
+		&& grid_neighbour(5, 5, 25, -1, 0) == 24, "B8 the last one holds too");
+	GV_CHECK(grid_neighbour(5, 5, 0, 1, 0) == 2
+		&& grid_neighbour(5, 5, 40, 0, 0) == 1,
 		"B8 outside the grid counts as 1");
+}
+
+static void	test_slides(void)
+{
+	GV_CHECK(grid_slides(25, 1, 2) && grid_slides(25, 25, 1),
+		"B9 two tiles slide");
+	GV_CHECK(!grid_slides(25, 3, 3), "B9 the same one doesn't");
+	GV_CHECK(!grid_slides(25, -1, 2) && !grid_slides(25, 2, 26)
+		&& !grid_slides(20, 1, 21), "B9 outside the grid doesn't");
 }
 
 int	main(void)
 {
+	test_slides();
 	test_place();
 	test_ripple();
 	test_keys();
-	test_wrap();
+	test_neighbour();
 	return (gv_done());
 }
