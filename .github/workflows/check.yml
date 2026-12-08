@@ -17,8 +17,11 @@ jobs:
     container:
       image: archlinux:latest
       # LeakSanitizer needs ptrace; Arch's sway carries cap_sys_nice, and
-      # without it in the container the kernel won't start sway at all
+      # without it in the container the kernel won't start sway at all;
+      # Docker's /dev/shm is 64 MB, and the parallel tests' sways, foots
+      # and windows (live frames) outgrow it: sway died of SIGBUS/SIGSEGV
       options: >-
+        --shm-size=2g
         --cap-add=SYS_PTRACE --cap-add=SYS_NICE
         --security-opt seccomp=unconfined
     steps:

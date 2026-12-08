@@ -1,5 +1,7 @@
 # sway_gridview
 
+[![check](https://github.com/wxsonz/sway_gridview/actions/workflows/check.yml/badge.svg)](https://github.com/wxsonz/sway_gridview/actions/workflows/check.yml)
+
 `gridview` is a workspace grid overview for [sway](https://swaywm.org), in
 the spirit of KDE Plasma's desktop grid. Press a key and the screen zooms
 out to a grid of your workspaces (5x5 by default, numbered row by row),

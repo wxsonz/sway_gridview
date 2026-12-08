@@ -114,5 +114,8 @@ Differences from the book:
   `sway-screens` brings tv's windows back on unplug. Without that, sway
   gives a new screen the lowest free number, and moving into that tile
   moves the grid onto the TV.
+- CI's container needs `--shm-size` (check.yml): at Docker's 64 MB the
+  parallel tests' sways die of SIGBUS/SIGSEGV. Reproduce CI locally with
+  `docker run --cpus=4` on archlinux and `ctest -j 4`.
 - The audio-hud ping is a POST to 127.0.0.1:7787 that nothing waits on; with
   no audio-hud it fails quietly.
