@@ -11,7 +11,8 @@ The look: colours, radii, opacity, easing, the animation itself.
 gui/bridge/CONTRACT.md), `Tile.qml` (one workspace's tile) and
 `WindowThumb.qml` (one window in a tile), `SoftShadow.qml` (a shadow drawn
 by `gui/shaders/shadow.frag`); `gui/shaders/gloss.frag` is kde_simplegrid's,
-`gui/shaders/reveal.frag` (a window's first frame appearing) is ours.
+`gui/shaders/reveal.frag` (a window's first frame appearing) and
+`gui/shaders/seethrough.frag` (a see-through window) are ours.
 
 ## Uses
 The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
@@ -51,6 +52,15 @@ The bridge's `grid` properties and calls; `image://thumb`, `image://icon`.
   desktops move together with the grid's spacing between them. A new
   target mid-way keeps the camera's speed and bends toward it. Nothing
   takes clicks or keys meanwhile.
+- **B10** The background is clear (the bridge's B18): the output's own
+  wallpaper shows between the tiles, through each tile's tint, and around
+  the desktops while they slide; nothing of the grid paints over it.
+- **B11** A window whose `opacity` is under 1 (core/settings'
+  `--window-opacity`) is drawn that see-through (`gui/shaders/
+  seethrough.frag`; sway's copy is the window over black, so this is how
+  it looks on the desktop), its reveal too, with no shadow under it; at
+  the slide's start it matches the desktop. Needs a GPU, as the other
+  shaders (tests/gui/gpu.sh).
 
 ## Rules here
 - Layout, look, animation, input and timers only (APP-3). A decision goes in

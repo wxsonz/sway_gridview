@@ -1,4 +1,4 @@
-/* tests/sys/ctl/ctl_test.c: sys/ctl's B1-B7, in a temporary runtime dir.
+/* tests/sys/ctl/ctl_test.c: sys/ctl's B1-B8, in a temporary runtime dir.
 ** sys/ctl/CONTRACT.md */
 #define _GNU_SOURCE
 #include "sys/ctl/ctl.h"
@@ -106,8 +106,9 @@ int	main(void)
 	mkdtemp(dir);
 	setenv("XDG_RUNTIME_DIR", dir, 1);
 	setenv("WAYLAND_DISPLAY", "/run/x/wayland-test", 1);
-	/* B2 */
+	/* B2, B8 */
 	GV_CHECK(ctl_send("toggle") == ERR_NO_DAEMON, "B2 nobody listens");
+	GV_CHECK(!ctl_is_listening(), "B8 nobody listens yet");
 	/* B1 */
 	GV_CHECK(ctl_listen(&fd) == ERR_OK, "B1 listen");
 	GV_CHECK(round_trip(fd, "toggle", got, sizeof(got)) == ERR_OK
@@ -121,7 +122,11 @@ int	main(void)
 		"B6 the probe is an empty line, and we live");
 	GV_CHECK(round_trip(fd, "open", got, sizeof(got)) == ERR_OK
 		&& strcmp(got, "open") == 0, "B6 still listening");
+	/* B8: its probe is an empty line */
+	GV_CHECK(ctl_is_listening() && ctl_accept(fd, got, sizeof(got)) == ERR_OK
+		&& got[0] == '\0', "B8 listening");
 	ctl_close(fd);
+	GV_CHECK(!ctl_is_listening(), "B8 not after close");
 	GV_CHECK(ctl_listen(&fd2) == ERR_OK, "B3 again after close");
 	ctl_close(fd2);
 	/* B7 */

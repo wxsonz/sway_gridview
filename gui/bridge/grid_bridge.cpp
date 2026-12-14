@@ -5,7 +5,10 @@
 #include "images.h"
 
 #include <QGuiApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QHash>
+#include <QProcess>
 #include <QImage>
 #include <QQuickView>
 #include <QQuickWindow>
@@ -16,6 +19,7 @@
 #include <QVariantMap>
 
 #include <LayerShellQt/Window>
+#include <wayland-client.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -44,6 +48,9 @@ extern "C"
 /* the same for frames on the GPU, which cost a blit (decisions/005) */
 #define BRIDGE_GPU_FRAME_MS 33
 #define BRIDGE_COMMAND_CAP 128
+/* back from the hidden workspace (B18): a name escaped, twice, and a
+** focus */
+#define BRIDGE_REVEAL_CAP 512
 /* a whole tile's moves: GV_WINDOW_CAP of about 60 bytes */
 #define BRIDGE_TILE_COMMAND_CAP 16384
 #define BRIDGE_HIDE_SLACK_MS 30
@@ -54,7 +61,6 @@ struct s_open
 	t_err					err;
 	bool					is_allowed;
 	t_tree					tree;
-	t_background			bg;
 	Palette					palette;
 	QHash<qint64, Thumb>	thumbs;
 };
@@ -86,6 +92,7 @@ static void						pump(s_live *live, int32_t timeout_ms,
 static bool						watch(s_live *live, const char **ids,
 									int32_t count, int32_t now_count);
 static void						drop(s_live *live);
+static void						raise_notifications(void);
 static void						free_frame(void *info);
 static QImage::Format				image_format(const t_frame *frame);
 static QVariantMap				rect_map(t_rect r);
@@ -94,9 +101,11 @@ GridBridge::GridBridge(const t_settings &settings, ThumbProvider *thumbs)
 	: m_settings(settings), m_thumbs(thumbs), m_view(nullptr),
 	m_state(STATE_CLOSED), m_shown(false),
 	m_selected(-1), m_pending_row(0), m_generation(0), m_screen_w(1),
-	m_screen_h(1), m_area{0, 0, 1, 1}, m_bg_mode(BG_SOLID_COLOR),
-	m_slide_workspace(0), m_is_sliding(false), m_slide_from(-1),
-	m_slide_to(-1), m_longest_frame_ms(0),
+	m_screen_h(1), m_area{0, 0, 1, 1},
+	m_origin_workspace(0), m_reveal_workspace(0),
+	m_is_revealing(false), m_has_pending_slide(false),
+	m_pending_slide{0, 0, 0}, m_slide_workspace(0), m_is_sliding(false),
+	m_slide_from(-1), m_slide_to(-1), m_longest_frame_ms(0),
 	m_is_tracing(qEnvironmentVariableIsSet("GRIDVIEW_TRACE")),
 	m_is_gpu(QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL
 		&& !qEnvironmentVariableIsSet("GRIDVIEW_NO_GPU_FRAMES")),
@@ -158,7 +167,21 @@ void	GridBridge::command(const QString &line)
 			slide(n[0], n[1], n[2]);
 	}
 	else if (line == "quit")
-		emit quitRequested();
+	{
+		QByteArray	reveal;
+
+		/* sway back off the hidden workspace first (B18) */
+		reveal = m_reveal;
+		m_worker.run([this, reveal]()
+			{
+				if (!reveal.isEmpty())
+					swaystate_run(reveal.constData());
+				QMetaObject::invokeMethod(this, [this]()
+					{
+						emit quitRequested();
+					}, Qt::QueuedConnection);
+			});
+	}
 }
 
 qreal	GridBridge::padding() const
@@ -179,39 +202,42 @@ void	GridBridge::setSelectedIndex(int index)
 	emit selectedIndexChanged();
 }
 
-/* the grid zooms into the tile, while sway goes there behind it */
+/* the grid zooms into the tile, and sway goes there at its end (B3) */
 void	GridBridge::switchTo(int index)
 {
-	char	command[BRIDGE_COMMAND_CAP];
-
 	if (m_state != STATE_OPEN || index < 0 || index >= m_grid.count)
 		return ;
-	swaytext_switch(index + 1, command, sizeof(command));
-	send_sway(command);
+	aim_reveal(index + 1, -1);
 	m_grid.focus = index;
 	emit layoutChanged();
-	close();
+	finish_close();
 }
 
 void	GridBridge::focusWindow(int index, qint64 conId)
 {
-	char	command[BRIDGE_COMMAND_CAP];
-
 	if (m_state != STATE_OPEN || index < 0 || index >= m_grid.count)
 		return ;
-	swaytext_focus(conId, command, sizeof(command));
-	send_sway(command);
+	aim_reveal(index + 1, conId);
 	m_grid.focus = index;
 	emit layoutChanged();
-	close();
+	finish_close();
 }
 
+/* back to where the grid opened: sway goes there at the zoom's end, as
+** the hidden workspace was left aimed (B2) */
 void	GridBridge::close()
+{
+	if (m_state != STATE_OPEN)
+		return ;
+	finish_close();
+}
+
+/* the zoom back; at its end sway leaves the hidden workspace (m_reveal),
+** and once it has, the overlay hides (B18) */
+void	GridBridge::finish_close()
 {
 	QString	output;
 
-	if (m_state != STATE_OPEN)
-		return ;
 	m_state = STATE_CLOSING;
 	m_live_timer.stop();
 	m_longest_frame_ms = 0;
@@ -225,27 +251,37 @@ void	GridBridge::close()
 	QTimer::singleShot(m_settings.animation_ms + BRIDGE_HIDE_SLACK_MS, this,
 		[this]()
 		{
-			s_live	*live;
-
-			/* 1. out of sight: nothing is followed */
-			m_view->hide();
-			live = m_live.get();
-			m_worker.run([live]()
-				{
-					if (live->capture != nullptr)
-						capture_watch(live->capture, nullptr, 0, 0);
-					live->followed.clear();
-				});
-			if (m_is_tracing)
-				std::fprintf(stderr, "close: %d live frames while open, "
-					"%lld windows framed, longest frame %lld ms\n",
-					m_live_frames, (long long)m_thumb_urls.size(),
-					(long long)m_longest_frame_ms);
-			/* 2. the open's state goes; the frames stay (B12) */
-			m_thumb_urls.clear();
-			m_open.reset();
-			m_state = STATE_CLOSED;
+			reveal_then([this]() { closed(); });
 		});
+}
+
+/* the zoom has ended, the overlay is gone and sway is where it goes:
+** nothing is followed, and a slide asked meanwhile starts */
+void	GridBridge::closed()
+{
+	s_live	*live;
+
+	/* 1. out of sight (reveal_then hid it): nothing is followed */
+	live = m_live.get();
+	m_worker.run([live]()
+		{
+			if (live->capture != nullptr)
+				capture_watch(live->capture, nullptr, 0, 0);
+			live->followed.clear();
+		});
+	if (m_is_tracing)
+		std::fprintf(stderr, "close: %d live frames while open, "
+			"%lld windows framed, longest frame %lld ms\n",
+			m_live_frames, (long long)m_thumb_urls.size(),
+			(long long)m_longest_frame_ms);
+	/* 2. the open's state goes; the frames stay (B12), QML lets go of
+	** them (their textures went with the overlay, B19) */
+	m_thumb_urls.clear();
+	emit thumbsChanged();
+	m_open.reset();
+	m_state = STATE_CLOSED;
+	/* 3. a slide that waited (B17) */
+	slide_pending();
 }
 
 void	GridBridge::step(int dx, int dy)
@@ -320,7 +356,7 @@ void	GridBridge::open()
 	start_reading(0);
 }
 
-/* sway, the background and the first frames (those of the focused
+/* sway, huewire's colours and the first frames (those of the focused
 ** workspace and also_workspace, 0 for none) on the worker, then opened()
 ** or, sliding, slid(). A GPU frame that failed to become a texture puts
 ** this read and the rest on shm */
@@ -364,9 +400,13 @@ void	GridBridge::start_reading(int32_t also_workspace)
 void	GridBridge::opened(std::shared_ptr<s_open> state)
 {
 	if (m_is_tracing)
+	{
 		std::fprintf(stderr, "open: sway read in %lld ms, %lld frames, "
 			"err %d, allowed %d\n", (long long)m_clock.elapsed(),
 			(long long)state->thumbs.size(), state->err, state->is_allowed);
+		std::fprintf(stderr, "open: %d frame textures kept from before\n",
+			m_thumbs->gpu_textures());
+	}
 	if (state->err != ERR_OK || !state->is_allowed)
 	{
 		m_state = STATE_CLOSED;
@@ -399,16 +439,29 @@ void	GridBridge::opened(std::shared_ptr<s_open> state)
 		});
 }
 
-/* `slide <n> [<dx> <dy>]` (B17, decisions/006): the switch, made behind
-** the overlay panning there; or the plain switch. A step (dx, dy) during a
-** slide goes from its target: sway may not have switched yet */
+/* `slide <n> [<dx> <dy>]` (B17, decisions/006): sway switched at the end
+** of the overlay panning there; or the plain switch. A step (dx, dy) goes
+** from where a slide or the grid is going, not from sway, which is on the
+** hidden workspace meanwhile (B18) */
 void	GridBridge::slide(int32_t workspace, int32_t dx, int32_t dy)
 {
-	/* 1. sliding already: the switch now and the pan turns there; while
-	** the read is on, only the target moves */
+	bool	is_step;
+
+	is_step = dx != 0 || dy != 0;
+	/* 1. sway being sent back: after that, from there */
+	if (m_is_revealing || m_state == STATE_CLOSING)
+	{
+		m_has_pending_slide = true;
+		m_pending_slide[0] = workspace;
+		m_pending_slide[1] = dx;
+		m_pending_slide[2] = dy;
+		return ;
+	}
+	/* 2. sliding already: the target moves, and once panning the pan
+	** turns there; sway goes there at the end */
 	if (m_state == STATE_SLIDING)
 	{
-		if (dx != 0 || dy != 0)
+		if (is_step)
 			workspace = grid_neighbour(m_settings.columns, m_settings.rows,
 					m_slide_workspace, dx, dy);
 		if (!m_is_sliding)
@@ -420,28 +473,62 @@ void	GridBridge::slide(int32_t workspace, int32_t dx, int32_t dy)
 					workspace, (long long)m_clock.elapsed());
 			m_slide_workspace = workspace;
 			m_slide_to = workspace - 1;
-			switch_sway(workspace);
+			aim_reveal(workspace, -1);
 			emit slideChanged();
 		}
 		else if (workspace != m_slide_workspace)
-			switch_sway(workspace);
+		{
+			m_slide_workspace = workspace;
+			aim_reveal(workspace, -1);
+		}
 		return ;
 	}
-	/* 2. the grid in the way, or no animation: the plain switch */
+	/* 3. the grid open: into that tile, or out to a workspace beyond it */
+	if (m_state == STATE_OPEN)
+	{
+		if (is_step)
+			workspace = grid_neighbour(m_settings.columns, m_settings.rows,
+					m_origin_workspace, dx, dy);
+		if (workspace >= 1 && workspace <= m_grid.count)
+			switchTo(workspace - 1);
+		else
+		{
+			aim_reveal(workspace, -1);
+			finish_close();
+		}
+		return ;
+	}
+	/* 4. the grid's read on, or no animation: the plain switch */
 	if (m_state != STATE_CLOSED || m_settings.animation_ms == 0)
 	{
 		switch_sway(workspace);
 		return ;
 	}
-	/* 3. the read, as an open's, with the target's frames too */
+	/* 5. the read, as an open's, with the target's frames too */
 	m_state = STATE_SLIDING;
 	m_slide_workspace = workspace;
 	start_reading(workspace);
 }
 
+/* the slide that came while sway was being sent back, from where it went
+** (a step from there) */
+void	GridBridge::slide_pending()
+{
+	int32_t	workspace;
+
+	if (!m_has_pending_slide)
+		return ;
+	m_has_pending_slide = false;
+	workspace = m_pending_slide[0];
+	if (m_pending_slide[1] != 0 || m_pending_slide[2] != 0)
+		workspace = grid_neighbour(m_settings.columns, m_settings.rows,
+				m_reveal_workspace, m_pending_slide[1], m_pending_slide[2]);
+	slide(workspace, 0, 0);
+}
+
 /* the slide's read is in: the overlay at the zoom's start (the focused tile
 ** over the desktop), the keyboard left where it is; on its first frame
-** sway switches behind it and QML starts the pan */
+** sway goes to the hidden workspace behind it and QML starts the pan */
 void	GridBridge::slid(std::shared_ptr<s_open> state)
 {
 	LayerShellQt::Window	*shell;
@@ -466,7 +553,8 @@ void	GridBridge::slid(std::shared_ptr<s_open> state)
 	shell->setKeyboardInteractivity(
 		LayerShellQt::Window::KeyboardInteractivityNone);
 	place_on(m_output);
-	/* 3. shown: sway goes there behind it, and the pan starts */
+	/* 3. shown: sway goes to the hidden workspace behind it, and the pan
+	** starts */
 	connect(m_view, &QQuickWindow::frameSwapped, this,
 		[this]()
 		{
@@ -474,33 +562,133 @@ void	GridBridge::slid(std::shared_ptr<s_open> state)
 				std::fprintf(stderr, "slide: first frame at %lld ms\n",
 					(long long)m_clock.elapsed());
 			m_slide_to = m_slide_workspace - 1;
-			switch_sway(m_slide_workspace);
+			raise_notifications();
+			hide_sway();
+			aim_reveal(m_slide_workspace, -1);
 			m_is_sliding = true;
 			emit slideChanged();
 		}, Qt::SingleShotConnection);
 	m_view->show();
 }
 
-/* QML's pan has ended: the overlay goes, and the windows aren't followed */
+/* QML's pan has ended: the overlay goes and sway to the target, and the
+** windows aren't followed */
 void	GridBridge::slideDone()
 {
-	s_live	*live;
-
-	if (m_state != STATE_SLIDING || !m_is_sliding)
+	if (m_state != STATE_SLIDING || !m_is_sliding || m_is_revealing)
 		return ;
 	if (m_is_tracing)
 		std::fprintf(stderr, "slide: done at %lld ms\n",
 			(long long)m_clock.elapsed());
-	m_view->hide();
-	m_state = STATE_CLOSED;
-	m_is_sliding = false;
-	emit slideChanged();
-	live = m_live.get();
-	m_worker.run([live]()
+	reveal_then([this]()
 		{
-			if (live->capture != nullptr)
-				capture_watch(live->capture, nullptr, 0, 0);
-			live->followed.clear();
+			s_live	*live;
+
+			m_state = STATE_CLOSED;
+			m_is_sliding = false;
+			emit slideChanged();
+			live = m_live.get();
+			m_worker.run([live]()
+				{
+					if (live->capture != nullptr)
+						capture_watch(live->capture, nullptr, 0, 0);
+					live->followed.clear();
+				});
+			slide_pending();
+		});
+}
+
+/* the overlay unmapped, and that sent to sway at once: Qt would send it
+** only once the GUI thread is back in its event loop, past the render
+** thread's wait, and sway, already showing the windows again, would draw
+** a frame with both (a see-through window then looks solid; B18) */
+void	GridBridge::hide_now()
+{
+	auto	*wayland = qGuiApp->nativeInterface<
+		QNativeInterface::QWaylandApplication>();
+
+	m_view->hide();
+	if (wayland != nullptr && wayland->display() != nullptr)
+		wl_display_flush(wayland->display());
+}
+
+/* sway to the empty workspace, behind the overlay's first frame, so the
+** wallpaper shows through it; back is to where it started until told
+** otherwise (B18). Not when sway is there already */
+void	GridBridge::hide_sway()
+{
+	char	command[BRIDGE_COMMAND_CAP];
+
+	if (swaytext_hide(m_origin_name.constData(), command, sizeof(command))
+		!= ERR_OK)
+		return ;
+	aim_reveal(m_origin_workspace, -1);
+	send_sway(command);
+}
+
+/* where sway goes when it leaves the hidden workspace: workspace, or with
+** 0 the one the grid opened on (by name); then the window con_id focused
+** (-1: none) */
+void	GridBridge::aim_reveal(int32_t workspace, qint64 con_id)
+{
+	char	command[BRIDGE_REVEAL_CAP];
+	char	focus[BRIDGE_COMMAND_CAP];
+
+	/* 1. a workspace without a number: the one the grid opened on */
+	if (workspace <= 0)
+		workspace = m_origin_workspace;
+	swaytext_reveal(workspace, m_origin_name.constData(), command,
+		sizeof(command));
+	m_reveal = QByteArray(command);
+	m_reveal_workspace = workspace;
+	/* 2. the window, which sway shows wherever it is */
+	if (con_id < 0)
+		return ;
+	swaytext_focus(con_id, focus, sizeof(focus));
+	m_reveal += "; ";
+	m_reveal += focus;
+}
+
+/* the overlay unmapped, then at once sway sent off the hidden workspace
+** (m_reveal; nothing when sway is on no errand), back to back on the GUI
+** thread so both reach sway before its next frame (B18): sway shown the
+** windows first drew a frame with the overlay still over them (a
+** see-through window solid for a frame), as Qt's hide() first waits for
+** the render thread's frame, up to a whole one. The worker connects, so
+** the command still comes after every job asked before it (B8) and the GUI
+** thread only writes; the worker reads the answer. Then done; a slide
+** asked meanwhile waits (B17) */
+void	GridBridge::reveal_then(std::function<void()> done)
+{
+	QByteArray	command;
+
+	command = m_reveal;
+	m_reveal.clear();
+	m_is_revealing = true;
+	m_worker.run([this, command, done]()
+		{
+			int		fd;
+
+			fd = -1;
+			if (!command.isEmpty() && swaystate_connect(&fd) != ERR_OK)
+				fd = -1;
+			QMetaObject::invokeMethod(this, [this, command, done, fd]()
+				{
+					/* 1. the overlay gone, then at once the command */
+					hide_now();
+					if (fd >= 0 && swaystate_send(fd, command.constData())
+						== ERR_OK)
+					{
+						/* 2. sway's answer, on the worker */
+						m_worker.run([fd]()
+							{
+								swaystate_finish(fd);
+								notify_bar();
+							});
+					}
+					m_is_revealing = false;
+					done();
+				}, Qt::QueuedConnection);
 		});
 }
 
@@ -514,7 +702,7 @@ void	GridBridge::switch_sway(int32_t workspace)
 
 /* an open's or a slide's read made the model: the tiles on the focused
 ** output (core/grid), the windows in each (core/spread), the frames and
-** the background */
+** the colours */
 void	GridBridge::lay_out(std::shared_ptr<s_open> state)
 {
 	const t_output	*out;
@@ -523,6 +711,8 @@ void	GridBridge::lay_out(std::shared_ptr<s_open> state)
 	/* 1. the tiles on the focused output (core/grid) */
 	out = &state->tree.outputs[state->tree.focused_output];
 	m_output = QString::fromUtf8(out->name);
+	m_origin_workspace = state->tree.focused_workspace;
+	m_origin_name = QByteArray(out->current_name);
 	m_screen_w = out->rect.w;
 	m_screen_h = out->rect.h;
 	m_area = t_rect{out->area.x - out->rect.x, out->area.y - out->rect.y,
@@ -540,7 +730,7 @@ void	GridBridge::lay_out(std::shared_ptr<s_open> state)
 	m_open = state;
 	build_tiles();
 	/* 3. the frames: those kept of windows still there (B12), the fresh
-	** ones over them; and the background */
+	** ones over them; and the colours */
 	QSet<qint64>	ids;
 	int32_t			i;
 
@@ -565,10 +755,6 @@ void	GridBridge::lay_out(std::shared_ptr<s_open> state)
 	if (m_is_tracing)
 		std::fprintf(stderr, "open: %lld windows pictured at the start\n",
 			(long long)m_thumb_urls.size());
-	m_bg_color = QColor::fromRgb(QRgb(state->bg.colour_rgb));
-	m_bg_image = state->bg.path[0] != '\0'
-		? QUrl::fromLocalFile(QString::fromUtf8(state->bg.path)) : QUrl();
-	m_bg_mode = state->bg.mode;
 	m_palette = state->palette;
 	m_selected = -1;
 	m_pending_row = 0;
@@ -607,6 +793,7 @@ void	GridBridge::build_tiles()
 			win["order"] = w->order + (w->is_floating ? GV_WINDOW_CAP : 0);
 			win["visible"] = w->is_visible;
 			win["movable"] = !w->is_sticky;
+			win["opacity"] = settings_opacity(&m_settings, w->app_id) / 100.0;
 			win["screen"] = rect_map(layout.screen[k]);
 			win["slot"] = rect_map(layout.slot[k]);
 			windows.append(win);
@@ -720,7 +907,6 @@ void	GridBridge::refresh(const QByteArray &command)
 						emit layoutChanged();
 						return ;
 					}
-					state->bg = m_open->bg;
 					m_open = state;
 					build_tiles();
 					emit layoutChanged();
@@ -781,10 +967,28 @@ void	GridBridge::show_on(const QString &output)
 			if (m_is_tracing)
 				std::fprintf(stderr, "open: first frame at %lld ms\n",
 					(long long)m_clock.elapsed());
+			if (m_state == STATE_OPEN)
+				hide_sway();
 			set_shown(true);
+			raise_notifications();
 		}, Qt::SingleShotConnection);
 	m_view->show();
 	m_view->requestActivate();
+}
+
+/* the overlay is a full-screen layer surface mapped last, so it covers the
+** desktop theme's notifications (~/_dot/w_swaytheme's session host, on the
+** same Overlay layer): once it shows, the host maps them again, on top.
+** Nothing happens without that host. */
+static void	raise_notifications(void)
+{
+	const QString	host = QDir::homePath()
+		+ "/.config/w_swaytheme/current/host";
+
+	if (!QFileInfo::exists(host + "/shell.qml"))
+		return ;
+	QProcess::startDetached("qs", {"-p", host, "ipc", "call", "host",
+		"raise"});
 }
 
 /* the overlay on that output (sway's name), the focused one if Qt has
@@ -828,7 +1032,7 @@ void	GridBridge::send_sway(const QString &command)
 		});
 }
 
-/* sway's tree, the output's background, and the grid's windows followed
+/* sway's tree, huewire's colours, and the grid's windows followed
 ** from now on with their first frames; runs on the worker */
 static std::shared_ptr<s_open>	read_state(const t_settings &settings,
 									s_live *live, int32_t also_workspace)
@@ -848,12 +1052,7 @@ static std::shared_ptr<s_open>	read_state(const t_settings &settings,
 	state->is_allowed = settings_allows(&settings, out->name);
 	if (!state->is_allowed)
 		return (state);
-	/* 2. its background, black when sway won't say; huewire's colours */
-	if (swaystate_background(out->name, &state->bg) != ERR_OK)
-	{
-		std::memset(&state->bg, 0, sizeof(state->bg));
-		state->bg.mode = BG_SOLID_COLOR;
-	}
+	/* 2. huewire's colours */
 	state->palette = palette_load();
 	/* 3. the grid's windows, followed; the focused workspace's first
 	** frames (the zoom starts on them), and a slide's target's */

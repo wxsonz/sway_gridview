@@ -50,6 +50,12 @@ bool	ThumbProvider::gpu_failed() const
 	return (m_textures->has_failed());
 }
 
+/* the frames' textures Qt holds now (B19) */
+int	ThumbProvider::gpu_textures() const
+{
+	return (m_textures->alive());
+}
+
 /* drops the frames of windows not in ids; the ones left */
 QList<qint64>	ThumbProvider::keep(const QSet<qint64> &ids)
 {

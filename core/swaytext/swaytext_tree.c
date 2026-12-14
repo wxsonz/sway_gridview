@@ -101,6 +101,7 @@ static void	read_output(t_walk *walk, int32_t node, int64_t focused_id)
 		strcpy(out->name, name);
 		out->rect = rect_of(json, node, "rect");
 		out->area = out->rect;
+		strcpy(out->current_name, current);
 		out->is_focused = (int64_t)number_of(json,
 				json_get(json, node, "id")) == focused_id;
 		if (out->is_focused)

@@ -14,13 +14,14 @@ the order asked; the other reads the control socket's lines.
 - Properties: `shown` (the open/close animation's target), `columns`,
   `rows`, `count`, `focusIndex`, `selectedIndex` (writable), `animationMs`,
   `screenWidth`, `screenHeight`, `areaX`, `areaY`, `tiles`, `thumbs`,
-  `bgColor`, `bgImage`, `bgMode`, `accentColor`, `cardColor`, `textColor`,
+  `accentColor`, `cardColor`, `textColor`,
   `captionColor` (B15), `spacing`, `padding`, `iconSize`, `sliding`,
   `slideFrom`, `slideTo` (B17)
 - `tiles[i]`: `{workspace, x, y, w, h, delay, windows: [{conId, appId, title,
-  order, visible, movable, screen, slot}], stacks: [rect]}`; `screen` is
-  output-local px, `slot` and `stacks` tile-local (core/spread); `movable`
-  is false for a sticky window
+  order, visible, movable, opacity, screen, slot}], stacks: [rect]}`;
+  `screen` is output-local px, `slot` and `stacks` tile-local
+  (core/spread); `movable` is false for a sticky window; `opacity` (0-1)
+  is how opaque the app draws itself (core/settings' `--window-opacity`)
 - `thumbs`: `{"<conId>": url}`, the latest frame of each window (a new url
   each time the window changes); at open it already holds every window's
   kept frame (B12)
@@ -36,21 +37,31 @@ the order asked; the other reads the control socket's lines.
 - `gridview-window [flags]`: the flags of core/settings; exit 2 on a bad
   one, 3 when another window already listens
 
+- On the overlay's first frame (open and slide), when ~/_dot/w_swaytheme's
+  session host exists (`~/.config/w_swaytheme/current/host/shell.qml`), it
+  runs `qs -p <that host> ipc call host raise`: the host maps its
+  notifications again, above the overlay (both are on the Overlay layer,
+  where the surface mapped last is on top). Without the host, nothing.
+
 ## Uses
 core/settings, core/grid, core/spread, core/margin, core/swaytext,
-sys/swaystate, sys/ctl, sys/notify, sys/capture.
+sys/swaystate, sys/ctl, sys/notify, sys/capture; `qs` (the host's raise).
 
 ## Behaviours (PROOF-10: the open/close feel is the human's check)
-- **B1** `open`: sway's tree, background and the frames of the focused
-  workspace's windows are read off the GUI thread; then the overlay is
-  shown on the focused output and `shown` goes true on the next frame. The
-  other windows aren't copied during the zoom: they show their kept frame
-  (B12), and their fresh ones come once it ends (B11). Not when
-  `--allowed-output` names another output.
-- **B2** `close`: `shown` goes false; the overlay hides after
-  `animationMs`. audio-hud hears `grid=1` on open and `grid=0` on close.
-- **B3** `switchTo` and `focusWindow` send sway the command off the GUI
-  thread, ping the bar, and close with the zoom into that tile.
+- **B1** `open`: sway's tree, huewire's colours and the frames of the
+  focused workspace's windows are read off the GUI thread; then the
+  overlay is shown on the focused output, and on its first frame sway goes
+  to the hidden workspace (B18) and `shown` goes true. The other windows
+  aren't copied during the zoom: they show their kept frame (B12), and
+  their fresh ones come once it ends (B11). Not when `--allowed-output`
+  names another output.
+- **B2** `close`: `shown` goes false; after `animationMs` the overlay
+  hides and sway leaves the hidden workspace for the one the grid opened on
+  (B18), together. audio-hud hears `grid=1` on open and
+  `grid=0` on close.
+- **B3** `switchTo` and `focusWindow` close with the zoom into that tile;
+  at its end sway goes there (or focuses the window) off the GUI thread,
+  instead of back, and the bar is pinged.
 - **B4** `toggle` while opening or closing is ignored; `quit` ends.
 - **B5** `moveWindow` and `moveTile` send sway the move off the GUI thread,
   ping the bar, read the tree again and lay the tiles out anew
@@ -102,15 +113,37 @@ sys/swaystate, sys/ctl, sys/notify, sys/capture.
   read off the GUI thread as for an open; the overlay is shown on the
   focused output without taking the keyboard, `shown` staying false (the
   zoom's start: the focused tile covers the desktop); on its first frame
-  sway is sent the switch and `sliding` goes true with `slideFrom` and
-  `slideTo` the two tiles' indexes. QML pans and calls `slideDone()`;
-  the overlay hides. A `slide` while sliding sends its switch at once and
-  moves `slideTo`; one while the read is on only moves the target. A
-  `slide` with a step (`go`) while sliding goes that step from the slide's
-  target (core/grid's neighbour), not from sway's: presses add up. Plain
-  switch, no overlay: with the grid open, `--animation-ms 0`, another
-  output than `--allowed-output`, a focused or target workspace outside
-  the grid, or the target already focused. tests/gui/slide.sh.
+  sway goes to the hidden workspace (B18) and `sliding` goes true with
+  `slideFrom` and `slideTo` the two tiles' indexes. QML pans and calls
+  `slideDone()`; sway goes to the target and the overlay hides once it
+  has answered. A `slide` while sliding or while its read is on only
+  moves the target (`slideTo` once sliding). A `slide` with a step (`go`)
+  goes that step from the slide's target (core/grid's neighbour), not
+  from sway's: presses add up. One that comes while sway is being sent
+  back (the slide's end, or a close) waits, and then slides from there.
+  With the grid open, a `slide` is `switchTo` that tile (a step from the
+  workspace the grid opened on). Plain switch, no overlay:
+  `--animation-ms 0`, another output than `--allowed-output`, a focused or
+  target workspace outside the grid, or the target already focused.
+  tests/gui/slide.sh.
+- **B18** See-through (decisions/007): the overlay's background is clear,
+  so the output's own background (a wallpaper, live or not) shows through
+  the grid and the slide. While the overlay is up sway shows the empty
+  workspace `gridview`; it goes there on the overlay's first frame, when
+  the frames cover the windows exactly, and back (core/swaytext's reveal)
+  on its last, taking along any window that opened there meanwhile. A
+  `quit` while there sends sway back first. tests/gui/seethrough.sh.
+  The overlay's unmap and that command leave together, unmap first, so
+  sway never draws a frame with both the overlay and the windows (a
+  see-through window would show solid for it); tests/gui/gpu.sh.
+- **B19** A closed grid holds no textures: Qt's scene graph goes when the
+  overlay hides, and the next open makes the frames' textures again from
+  the kept ones (B12), a GPU blit each: an open's first frame comes a few
+  ms later (11-17 ms headless before, 13-21 after). The GL context stays:
+  made again, the first frame took some 60 ms longer. On the owner's NVIDIA laptop a closed
+  window held 173 MiB of video memory, now 77 (8 windows at 1440p, the
+  kept frames 60 of it). tests/gui/gpu.sh counts the frame textures left
+  at the next open (`GRIDVIEW_TRACE`).
 
 ## Rules here
 - Convert and forward: an `if` that decides goes in core/ (APP-5).

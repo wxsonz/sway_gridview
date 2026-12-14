@@ -10,7 +10,12 @@ Only the `t_reply` the caller passes in.
 - `swayipc_request(type, payload, &reply) -> t_err`: one i3-ipc message to
   `$SWAYSOCK`, the reply's JSON text NUL-ended in `reply.text` (`reply.cap`
   bytes, the NUL included), its length in `reply.len`
-- `SWAYIPC_RUN_COMMAND` (0), `SWAYIPC_GET_TREE` (4), `SWAYIPC_GET_CONFIG` (9)
+- `swayipc_connect(&fd)`, `swayipc_send(fd, type, payload)` and
+  `swayipc_receive(fd, &reply)`, each `-> t_err`: the same in three steps,
+  so the caller can connect on one thread and send at a chosen moment on
+  another; `receive` closes `fd`, and so does a failed `send` (nothing to
+  receive then)
+- `SWAYIPC_RUN_COMMAND` (0), `SWAYIPC_GET_TREE` (4)
 
 ## Uses
 `$SWAYSOCK`, a Unix socket.

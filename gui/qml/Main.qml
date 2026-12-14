@@ -1,4 +1,4 @@
-// gui/qml/Main.qml: the grid on one output: the background, the zoom from
+// gui/qml/Main.qml: the grid on one output, over its wallpaper: the zoom from
 // the current workspace to the grid and back, the keys, and dragging a
 // window or a whole tile to another workspace. Ported from kde_simplegrid's
 // ScreenView.qml. gui/qml/CONTRACT.md
@@ -355,23 +355,10 @@ FocusScope {
         // a slide takes no clicks (bridge B17)
         enabled: !root.grid.sliding
 
-        // the output's background, as swaybg draws it, once behind every tile
-        Rectangle {
+        // nothing is painted behind the tiles: the output's own wallpaper
+        // shows through, live (bridge B18); a click on it closes
+        Item {
             anchors.fill: parent
-            color: root.grid.bgColor
-
-            Image {
-                anchors.fill: parent
-                source: root.grid.bgImage
-                visible: root.grid.bgImage.toString() !== ""
-                sourceSize: Qt.size(root.screenWidth, root.screenHeight)
-                // swaybg's modes: 1 fill, 2 fit, 3 stretch, 4 center, 5 tile
-                fillMode: [Image.Stretch, Image.PreserveAspectCrop, Image.PreserveAspectFit,
-                           Image.Stretch, Image.Pad, Image.Tile][root.grid.bgMode] ?? Image.Stretch
-                // decoded before the first frame, so it never pops in mid-zoom
-                asynchronous: false
-                smooth: true
-            }
 
             TapHandler {
                 onTapped: root.grid.close()

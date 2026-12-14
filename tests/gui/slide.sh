@@ -1,6 +1,6 @@
 # tests/gui/slide.sh: gui/bridge's B17 and cli's B10 against a headless
-# sway: `go` with the window running slides (the overlay shows, sway
-# switches behind it, the picture moves, the overlay hides), presses add
+# sway: `go` with the window running slides (the overlay shows, the
+# picture moves, sway switches behind it, the overlay hides), presses add
 # up, a `go` mid-slide turns it, and with --animation-ms 0 `go` just
 # switches.
 # gui/bridge/CONTRACT.md, decisions/006
@@ -46,19 +46,22 @@ export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software GRIDVIEW_TRACE=1 \
 	QT_FORCE_STDERR_LOGGING=1
 sock="$XDG_RUNTIME_DIR/gridview-$WAYLAND_DISPLAY.sock"
 
-# B17: a 2.25 s slide (0.75 x 3000) from 1 to 2: switched behind the
-# overlay once it shows, the picture moving part-way, hidden at the end
+# B17: a 2.25 s slide (0.75 x 3000) from 1 to 2: sway on the hidden
+# workspace behind the overlay once it shows (B18), the picture moving
+# part-way, switched and hidden at the end
 start_window 3000
 sleep 0.5
 grim "$HSWAY_DIR/before.png"
 "$GRIDVIEW" go right || { echo "FAIL: B10 go right"; fail=1; }
 wait_log "slide: first frame" 1 || { echo "FAIL: B17 never shown"; fail=1; }
 sleep 0.2
-where_is "row 1 col 2" || { echo "FAIL: B17 sway didn't switch"; fail=1; }
+[ "$(swaymsg -t get_workspaces -r | jq -r '.[] | select(.focused).name')" = gridview ] \
+	|| { echo "FAIL: B18 sway not on gridview mid-slide"; fail=1; }
 sleep 0.2
 grim "$HSWAY_DIR/mid.png"
 wait_log "slide: done" 1 || { echo "FAIL: B17 never ended"; fail=1; }
 sleep 0.3
+where_is "row 1 col 2" || { echo "FAIL: B17 sway didn't switch"; fail=1; }
 grim "$HSWAY_DIR/after.png"
 d1=$(differ "$HSWAY_DIR/before.png" "$HSWAY_DIR/mid.png")
 d2=$(differ "$HSWAY_DIR/mid.png" "$HSWAY_DIR/after.png")

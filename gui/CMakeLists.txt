@@ -19,8 +19,9 @@ qt_add_shaders(gv_gui gridview_shaders PREFIX /gridview
 	BASE ${CMAKE_CURRENT_SOURCE_DIR}/shaders FILES ${shaders})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
+pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 target_link_libraries(gv_gui PUBLIC Qt6::Quick LayerShellQt::Interface
-	PkgConfig::EGL
+	PkgConfig::EGL PkgConfig::WAYLAND_CLIENT
 	gv_settings gv_grid gv_spread gv_margin gv_swaytext gv_swaystate gv_ctl
 	gv_notify gv_capture m)
 

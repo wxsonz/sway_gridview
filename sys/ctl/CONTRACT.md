@@ -16,6 +16,8 @@ or `ctl_close` runs so windows starting at once take turns.
 - `ctl_send(line) -> t_err`: sends `line\n`, waits for `ok`;
   `ERR_NO_DAEMON` when nothing listens
 - `ctl_close(fd)`: stops listening and removes the socket
+- `ctl_is_listening() -> bool`: does a window listen now (its probe is an
+  empty line to that window, as B6's)
 - The lines: `toggle`, `open`, `close`, `quit`, `slide <workspace> [<dx> <dy>]`
 
 ## Uses
@@ -34,3 +36,5 @@ or `ctl_close` runs so windows starting at once take turns.
   window's `ctl_listen` probe) gives an empty line; the listener lives on.
 - **B7** Several windows calling `ctl_listen` at once: exactly one listens,
   the others get `ERR_REFUSED`.
+- **B8** `ctl_is_listening` is true while a window listens, false before
+  and after its `ctl_close`.

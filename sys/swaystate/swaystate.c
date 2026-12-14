@@ -6,6 +6,7 @@
 #include "sys/swayipc/swayipc.h"
 
 #include <stdlib.h>
+#include <unistd.h>
 
 /* the reply text and its tokens, malloc'd for one call */
 typedef struct s_buffers
@@ -15,6 +16,8 @@ typedef struct s_buffers
 }	t_buffers;
 
 static t_err	ask(uint32_t type, const char *payload, t_buffers *b);
+static t_err	hold(t_buffers *b);
+static void		point_json(t_buffers *b);
 static void		let_go(t_buffers *b);
 
 t_err	swaystate_tree(t_tree *tree)
@@ -29,45 +32,44 @@ t_err	swaystate_tree(t_tree *tree)
 	return (err);
 }
 
-/* get_config gives the main file only: its includes are read in here */
-t_err	swaystate_background(const char *output, t_background *bg)
-{
-	t_buffers	b;
-	char		*config;
-	char		*whole;
-	const char	*home;
-	t_err		err;
-
-	err = ask(SWAYIPC_GET_CONFIG, "", &b);
-	config = NULL;
-	if (err == ERR_OK)
-	{
-		config = malloc(b.reply.len + 1);
-		err = config != NULL ? ERR_OK : ERR_NO_SPACE;
-	}
-	if (err == ERR_OK)
-		err = swaytext_config(&b.json, config, b.reply.len + 1);
-	whole = NULL;
-	if (err == ERR_OK && swaystate_include(config, &whole) != ERR_OK)
-		whole = NULL;
-	if (err == ERR_OK)
-	{
-		home = getenv("HOME");
-		swaytext_background(whole != NULL ? whole : config, output,
-			home != NULL ? home : "", bg);
-	}
-	free(whole);
-	free(config);
-	let_go(&b);
-	return (err);
-}
-
 t_err	swaystate_run(const char *command)
 {
+	t_err	err;
+	int		fd;
+
+	err = swaystate_connect(&fd);
+	if (err == ERR_OK)
+		err = swaystate_send(fd, command);
+	if (err != ERR_OK)
+		return (err);
+	return (swaystate_finish(fd));
+}
+
+/* a connection for one command; it can wait on a busy sway */
+t_err	swaystate_connect(int *fd)
+{
+	return (swayipc_connect(fd));
+}
+
+/* the command on its way: sway runs it as it arrives. A short write to a
+** fresh connection: it doesn't wait. On an error fd is closed */
+t_err	swaystate_send(int fd, const char *command)
+{
+	return (swayipc_send(fd, SWAYIPC_RUN_COMMAND, command));
+}
+
+/* swaystate_send's answer, as swaystate_run's; fd is closed */
+t_err	swaystate_finish(int fd)
+{
 	t_buffers	b;
 	t_err		err;
 
-	err = ask(SWAYIPC_RUN_COMMAND, command, &b);
+	err = hold(&b);
+	if (err == ERR_OK)
+		err = swayipc_receive(fd, &b.reply);
+	else
+		close(fd);
+	point_json(&b);
 	if (err == ERR_OK)
 		err = swaytext_reply(&b.json);
 	let_go(&b);
@@ -80,18 +82,32 @@ static t_err	ask(uint32_t type, const char *payload, t_buffers *b)
 {
 	t_err	err;
 
+	err = hold(b);
+	if (err == ERR_OK)
+		err = swayipc_request(type, payload, &b->reply);
+	point_json(b);
+	return (err);
+}
+
+/* the buffers, for one call */
+static t_err	hold(t_buffers *b)
+{
 	b->reply.cap = SWAYSTATE_REPLY_CAP;
 	b->reply.len = 0;
 	b->reply.text = malloc(b->reply.cap);
 	b->json.tokens = malloc(sizeof(t_json_token) * SWAYSTATE_TOKEN_CAP);
 	if (b->reply.text == NULL || b->json.tokens == NULL)
 		return (ERR_NO_SPACE);
-	err = swayipc_request(type, payload, &b->reply);
+	return (ERR_OK);
+}
+
+/* the JSON parser over the reply read */
+static void	point_json(t_buffers *b)
+{
 	b->json.text = b->reply.text;
 	b->json.len = b->reply.len;
 	b->json.cap = SWAYSTATE_TOKEN_CAP;
 	b->json.count = 0;
-	return (err);
 }
 
 static void	let_go(t_buffers *b)

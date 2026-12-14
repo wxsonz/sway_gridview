@@ -7,10 +7,10 @@
 # include <QElapsedTimer>
 # include <QObject>
 # include <QTimer>
-# include <QUrl>
 # include <QList>
 # include <QVariantList>
 
+# include <functional>
 # include <memory>
 
 # include "palette.h"
@@ -46,9 +46,6 @@ class GridBridge : public QObject
 	Q_PROPERTY(qreal areaY READ areaY NOTIFY layoutChanged)
 	Q_PROPERTY(QVariantList tiles READ tiles NOTIFY layoutChanged)
 	Q_PROPERTY(QVariantMap thumbs READ thumbs NOTIFY thumbsChanged)
-	Q_PROPERTY(QColor bgColor READ bgColor NOTIFY layoutChanged)
-	Q_PROPERTY(QUrl bgImage READ bgImage NOTIFY layoutChanged)
-	Q_PROPERTY(int bgMode READ bgMode NOTIFY layoutChanged)
 	Q_PROPERTY(QColor accentColor READ accentColor NOTIFY layoutChanged)
 	Q_PROPERTY(QColor cardColor READ cardColor NOTIFY layoutChanged)
 	Q_PROPERTY(QColor textColor READ textColor NOTIFY layoutChanged)
@@ -79,9 +76,6 @@ public:
 	qreal			areaY() const { return (m_area.y); }
 	QVariantList	tiles() const { return (m_tiles); }
 	QVariantMap		thumbs() const { return (m_thumb_urls); }
-	QColor			bgColor() const { return (m_bg_color); }
-	QUrl			bgImage() const { return (m_bg_image); }
-	int				bgMode() const { return (m_bg_mode); }
 	QColor			accentColor() const { return (m_palette.accent); }
 	QColor			cardColor() const { return (m_palette.card); }
 	QColor			textColor() const { return (m_palette.text); }
@@ -131,6 +125,13 @@ private:
 	void	slide(int32_t workspace, int32_t dx, int32_t dy);
 	void	slid(std::shared_ptr<s_open> state);
 	void	switch_sway(int32_t workspace);
+	void	hide_sway();
+	void	aim_reveal(int32_t workspace, qint64 con_id);
+	void	reveal_then(std::function<void()> done);
+	void	finish_close();
+	void	hide_now();
+	void	closed();
+	void	slide_pending();
 	void	start_reading(int32_t also_workspace);
 	void	show_on(const QString &output);
 	void	place_on(const QString &output);
@@ -155,12 +156,22 @@ private:
 	qreal			m_screen_h;
 	t_rect			m_area;
 	QVariantList	m_tiles;
-	QColor			m_bg_color;
-	QUrl			m_bg_image;
 	/* read at each open, off the GUI thread (B15) */
 	Palette			m_palette;
-	int				m_bg_mode;
 	QString			m_output;
+	/* the workspace the last open or slide started on: its number (0 when
+	** named) and its name */
+	int32_t			m_origin_workspace;
+	QByteArray		m_origin_name;
+	/* see-through (B18): the command that brings sway back off the hidden
+	** workspace (empty: it isn't there), and the workspace that goes to,
+	** which a step waiting meanwhile goes from */
+	QByteArray		m_reveal;
+	int32_t			m_reveal_workspace;
+	/* that command is on its way; a slide asked meanwhile, done after it */
+	bool			m_is_revealing;
+	bool			m_has_pending_slide;
+	int32_t			m_pending_slide[3];
 	/* the slide (B17): the workspace it goes to (the last asked), and once
 	** shown, the pan's two tile indexes */
 	int32_t			m_slide_workspace;

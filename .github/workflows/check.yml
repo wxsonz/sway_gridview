@@ -36,7 +36,7 @@ jobs:
           pacman -Syu --noconfirm --needed git gcc clang make cmake pkgconf
           wayland wayland-protocols qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt
           mesa libdrm libglvnd
-          sway foot grim imagemagick socat ttf-dejavu procps-ng
+          sway swaybg foot grim imagemagick socat ttf-dejavu procps-ng
       - uses: actions/checkout@v5
       # the checkout belongs to another user than the container's root
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

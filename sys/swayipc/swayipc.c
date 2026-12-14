@@ -22,15 +22,34 @@ static t_err	read_all(int fd, void *data, size_t len);
 
 t_err	swayipc_request(uint32_t type, const char *payload, t_reply *reply)
 {
+	t_err	err;
+	int		fd;
+
+	err = swayipc_connect(&fd);
+	if (err == ERR_OK)
+		err = swayipc_send(fd, type, payload);
+	if (err != ERR_OK)
+		return (err);
+	return (swayipc_receive(fd, reply));
+}
+
+/* a connection, for one request */
+t_err	swayipc_connect(int *fd)
+{
+	*fd = connect_sway();
+	if (*fd < 0)
+		return (ERR_NO_SWAY);
+	return (ERR_OK);
+}
+
+/* the request on its way, its reply left to read on fd; on an error fd is
+** closed and there is nothing to read */
+t_err	swayipc_send(int fd, uint32_t type, const char *payload)
+{
 	char		header[SWAYIPC_HEADER_LEN];
 	uint32_t	len;
 	t_err		err;
-	int			fd;
 
-	fd = connect_sway();
-	if (fd < 0)
-		return (ERR_NO_SWAY);
-	/* 1. the request */
 	len = (uint32_t)strlen(payload);
 	memcpy(header, SWAYIPC_MAGIC, SWAYIPC_MAGIC_LEN);
 	memcpy(header + 6, &len, 4);
@@ -38,9 +57,20 @@ t_err	swayipc_request(uint32_t type, const char *payload, t_reply *reply)
 	err = send_all(fd, header, sizeof(header));
 	if (err == ERR_OK)
 		err = send_all(fd, payload, len);
-	/* 2. the reply's header, then its body */
-	if (err == ERR_OK)
-		err = read_all(fd, header, sizeof(header));
+	if (err != ERR_OK)
+		close(fd);
+	return (err);
+}
+
+/* the reply to swayipc_send's request; fd is closed */
+t_err	swayipc_receive(int fd, t_reply *reply)
+{
+	char		header[SWAYIPC_HEADER_LEN];
+	uint32_t	len;
+	t_err		err;
+
+	/* 1. the reply's header, then its body */
+	err = read_all(fd, header, sizeof(header));
 	if (err == ERR_OK && memcmp(header, SWAYIPC_MAGIC, SWAYIPC_MAGIC_LEN) != 0)
 		err = ERR_IO;
 	if (err == ERR_OK)

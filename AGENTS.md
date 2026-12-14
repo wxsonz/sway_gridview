@@ -50,12 +50,11 @@ Differences from the book:
   frame whose shape isn't the window's has its black borders found along 3
   rows and columns and cut off; GPU frames read those back on the render
   thread. A border that runs on into the window's own black (Discord's
-  stream view) is sized from the other pair and the window's shape. `gridview capture` cuts too. tests/gui/margin.sh with
-  tests/lib/shadowed.
+  stream view) is sized from the other pair and the window's shape.
+  `gridview capture` cuts too. tests/gui/margin.sh with tests/lib/shadowed.
 - huewire colours (2026-12-07, bridge B15): the focus ring, an empty
   window card, captions and the faint outlines follow huewire's scheme
-  (`~/.cache/huewire/scheme.json`), read again at each open; the
-  background already did (huewire.conf's `output bg`, through the include).
+  (`~/.cache/huewire/scheme.json`), read again at each open.
 - Stale capture connection (2026-12-08, capture B10, bridge B16): after
   hours closed the grid stopped opening, its worker at 100% CPU. While
   the grid is closed nobody reads the capture connection; sway drops it,
@@ -71,21 +70,43 @@ Differences from the book:
   frame at 36-82 ms headless; not measured on the GPU yet.
 - No wrap (2026-12-09, core/grid B8): `go` and `move` stop at the grid's
   edges (`grid_neighbour`); sway-grid and KDE wrapped round.
+- See-through (2026-12-12, decisions/007, bridge B18): the overlay is
+  clear, so a live wallpaper (asciibg from `~/_dot/ascii_bg_nature`, a
+  video) shows through the grid and the slide instead of sway's `output
+  bg` colour, which gridview no longer reads. sway sits on the empty
+  workspace `gridview` while the overlay is up, from its first frame to
+  its last; `~/_dot/sway/bar` keeps showing the last grid workspace
+  meanwhile. tests/gui/seethrough.sh.
+- See-through windows (2026-12-12, settings B8-B9, qml B11): sway's
+  copies are opaque, so `--window-opacity APP=PERCENT` says how opaque an
+  app draws itself and seethrough.frag draws its frames so; `~/_dot/sway`
+  passes `com.mitchellh.ghostty=95` (ghostty's `background-opacity`).
+  Text gets the same alpha as the background (an approximation). GPU only;
+  tests/gui/gpu.sh. `gridview quit` now waits until the window stops
+  listening (cli B11), so `quit; toggle` starts a new one.
+  The overlay's unmap and the command back leave together, unmap first
+  (bridge B18): sent apart, the end of a slide showed a see-through window
+  solid for a frame; tests/gui/gpu.sh samples a slide for it.
+- Less video memory while closed (2026-12-13, bridge B19): the overlay
+  hidden, Qt's scene graph and the frames' textures go (173 -> 77 MiB
+  for 8 windows at 1440p); the GL context and the kept dmabufs stay.
+  Left: kept frames are full size (a half-size texture kept instead of
+  the dmabuf would save most of the rest), and textures of other
+  workspaces' frames could be made at half size while open.
 - Ideas not started: show the output's own picture for the first frames so
   sway's borders and title bars don't vanish at the start of the zoom.
 
 ## Quirks
 - Tests start their own headless sway (`tests/lib/hsway.sh`: pixman, foot);
   they skip (77) without sway, the window tests without grim and magick,
-  and `tests/gui/control.sh` without socat too.
+  `tests/gui/control.sh` without socat and `tests/gui/seethrough.sh`
+  without swaybg too.
 - Qt logs to the journal when stderr isn't a terminal: set
   `QT_FORCE_STDERR_LOGGING=1` to see QML warnings in a log file.
 - A `vpointer` that exits removes its device, and the window gets a pointer
   leave: take screenshots while it still runs (`... wait 3000 &`).
 - `GRIDVIEW_RECORD=<file>`: processes and audio-hud pings are written there
   instead of made (sys/exec).
-- sway's `get_config` is the main config file only: a `bg` in an `include`d
-  file isn't seen (black).
 - sway's `visible` is false for every window on a workspace not shown:
   `is_visible` is worked out from tabs instead (core/swaytext B15), or the
   zoom into another workspace fades its windows out.
@@ -101,6 +122,13 @@ Differences from the book:
   factory (gpu_texture.cpp) must turn it off around a blit, or only the
   last scissor rect is copied.
 - `GRIDVIEW_NO_GPU_FRAMES=1`: frames in shm even with Qt on OpenGL.
+- A see-through window (ghostty's `background-opacity`) comes out opaque,
+  over black, in every frame sway copies: wlroots' scene render (which the
+  toplevel capture uses) first fills the buffer with black at alpha 1
+  (`wlr_scene.c`, the `background` rect, wlroots 0.20.2), whatever format
+  is asked, ARGB8888 dmabufs included (checked 2026-12-12 with gles2 and
+  vulkan). No sway flag changes it: gridview's `--window-opacity APP=PERCENT`
+  draws that app's frames see-through again (gui/shaders/seethrough.frag).
 - libwayland 1.26 reads a half message left at a closed connection's end
   again and again without an error: never call `wl_display_roundtrip` or
   `wl_display_dispatch` on the capture connection; `sys/capture`'s
@@ -119,3 +147,9 @@ Differences from the book:
   `docker run --cpus=4` on archlinux and `ctest -j 4`.
 - The audio-hud ping is a POST to 127.0.0.1:7787 that nothing waits on; with
   no audio-hud it fails quietly.
+- A hidden QQuickWindow isn't synced: an `Image` whose source changes
+  while the overlay is hidden keeps its texture until the next show. Only
+  `setPersistentSceneGraph(false)` frees it (bridge B19).
+- Measuring video memory: `nvidia-smi` per process frees as Qt does; on
+  AMD, `drm-total-vram` in the window's `/proc/PID/fdinfo` stays put after
+  a free (radeonsi keeps freed buffers to reuse), so it can't show B19.

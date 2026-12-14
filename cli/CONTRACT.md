@@ -25,7 +25,7 @@ gridview capture <con_id> <file.ppm>      one frame of a window, as the grid
                                             sees it (to debug, PROOF-5)
 ```
 `flags` are core/settings' (`--columns`, `--rows`, `--count`,
-`--animation-ms`, `--allowed-output`). The window started by `toggle` or
+`--animation-ms`, `--allowed-output`, `--window-opacity`). The window started by `toggle` or
 `open` gets the same flags. The window is `$GRIDVIEW_WINDOW`, else
 `gridview-window` next to this command, else on `PATH`.
 `switch`, `focus`, `move`, `move-tile` and `go` then ping the bar
@@ -77,3 +77,6 @@ sys/ctl, sys/exec, sys/notify, sys/capture, core/margin.
   the focused window to 7 and follows it; `go sideways` exits 2.
 - **B10** With a window running, `go right` sends it `slide 2` and sway
   switches (tests/gui/slide.sh).
+- **B11** `quit` returns once the window has stopped listening (3 s at
+  most, then exit 1), so a `toggle` right after starts a new one instead of
+  reaching the old one as it ends (tests/gui/control.sh).

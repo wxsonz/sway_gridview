@@ -107,6 +107,7 @@ static int	usage(void)
 		"       gridview where [flags]\n"
 		"       gridview capture <con_id> <file.ppm>\n"
 		"flags: --columns N --rows N --count N --animation-ms N"
-		" --allowed-output NAME\n");
+		" --allowed-output NAME\n"
+		"       --window-opacity APP=PERCENT (again for each app)\n");
 	return (CLI_USAGE);
 }

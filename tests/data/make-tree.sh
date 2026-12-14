@@ -26,5 +26,4 @@ swaymsg -q '[app_id=scratch] move scratchpad'
 swaymsg -q 'workspace number 1; focus output HEADLESS-1'
 sleep 0.5
 swaymsg -t get_tree -r > "$here/tree.json"
-swaymsg -t get_config -r > "$here/config.json"
 echo "wrote $here/tree.json"

@@ -7,7 +7,6 @@
 
 # define SWAYIPC_RUN_COMMAND 0
 # define SWAYIPC_GET_TREE 4
-# define SWAYIPC_GET_CONFIG 9
 
 typedef struct s_reply
 {
@@ -17,5 +16,8 @@ typedef struct s_reply
 }	t_reply;
 
 t_err	swayipc_request(uint32_t type, const char *payload, t_reply *reply);
+t_err	swayipc_connect(int *fd);
+t_err	swayipc_send(int fd, uint32_t type, const char *payload);
+t_err	swayipc_receive(int fd, t_reply *reply);
 
 #endif

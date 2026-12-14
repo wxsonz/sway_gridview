@@ -140,6 +140,21 @@ void	ctl_close(int fd)
 		close(lock);
 }
 
+/* a connection made and dropped: the window reads an empty line (B6) */
+bool	ctl_is_listening(void)
+{
+	struct sockaddr_un	addr;
+	int					fd;
+
+	if (ctl_address(&addr) != ERR_OK)
+		return (false);
+	fd = ctl_connect(&addr);
+	if (fd < 0)
+		return (false);
+	close(fd);
+	return (true);
+}
+
 /* $XDG_RUNTIME_DIR/gridview-<display>.sock; the display's last path part,
 ** since WAYLAND_DISPLAY may be a full path */
 static t_err	ctl_address(struct sockaddr_un *addr)

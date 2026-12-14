@@ -1,4 +1,4 @@
-/* tests/core/settings/settings_test.c: core/settings' B1-B7.
+/* tests/core/settings/settings_test.c: core/settings' B1-B9.
 ** core/settings/CONTRACT.md */
 #include "core/settings/settings.h"
 #include "gvtest.h"
@@ -60,5 +60,40 @@ int	main(void)
 	memset(long_name, 'a', GV_NAME_CAP);
 	long_name[GV_NAME_CAP] = '\0';
 	GV_CHECK(take(&s, "--allowed-output", long_name) == -1, "B7 long name");
+	/* B8 */
+	settings_default(&s);
+	GV_CHECK(settings_opacity(&s, "a.b") == 100, "B8 none given");
+	GV_CHECK(take(&s, "--window-opacity", "a.b=95") == 2
+		&& settings_opacity(&s, "a.b") == 95
+		&& settings_opacity(&s, "c") == 100, "B8 one app");
+	GV_CHECK(take(&s, "--window-opacity", "a.b=80") == 2
+		&& settings_opacity(&s, "a.b") == 80 && s.opacity_count == 1,
+		"B8 the same app replaced");
+	GV_CHECK(take(&s, "--window-opacity", "x=y=50") == 2
+		&& settings_opacity(&s, "x=y") == 50, "B8 split at the last =");
+	/* B9 */
+	char	text[GV_NAME_CAP + 8];
+	int		i;
+
+	before = s;
+	GV_CHECK(take(&s, "--window-opacity", "a.b") == -1, "B9 no =");
+	GV_CHECK(take(&s, "--window-opacity", "=50") == -1, "B9 no app");
+	GV_CHECK(take(&s, "--window-opacity", "a.b=0") == -1
+		&& take(&s, "--window-opacity", "a.b=101") == -1
+		&& take(&s, "--window-opacity", "a.b=") == -1, "B9 out of range");
+	snprintf(text, sizeof(text), "%s=50", long_name);
+	GV_CHECK(take(&s, "--window-opacity", text) == -1, "B9 long app id");
+	GV_CHECK(memcmp(&s, &before, sizeof(s)) == 0, "B9 nothing changed");
+	for (i = s.opacity_count; i < GV_OPACITY_CAP; i++)
+	{
+		snprintf(text, sizeof(text), "app%d=50", i);
+		take(&s, "--window-opacity", text);
+	}
+	before = s;
+	GV_CHECK(s.opacity_count == GV_OPACITY_CAP
+		&& take(&s, "--window-opacity", "one.more=50") == -1
+		&& memcmp(&s, &before, sizeof(s)) == 0, "B9 past the cap");
+	GV_CHECK(take(&s, "--window-opacity", "a.b=60") == 2
+		&& settings_opacity(&s, "a.b") == 60, "B9 a known app still fits");
 	return (gv_done());
 }

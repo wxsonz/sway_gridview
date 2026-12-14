@@ -9,5 +9,6 @@ t_err	ctl_listen(int *fd);
 t_err	ctl_accept(int fd, char *line, size_t cap);
 t_err	ctl_send(const char *line);
 void	ctl_close(int fd);
+bool	ctl_is_listening(void);
 
 #endif

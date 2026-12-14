@@ -39,8 +39,8 @@ private:
 };
 
 /* what every GPU texture shares: GL textures whose QSGTexture went while
-** no context was current (deleted at the next import), and whether an
-** import failed */
+** no context was current (deleted at the next import), whether an import
+** failed, and how many textures Qt holds (B19) */
 class GpuTextures
 {
 public:
@@ -48,11 +48,15 @@ public:
 	void	flush();
 	void	set_failed();
 	bool	has_failed() const { return (m_has_failed.load()); }
+	void	made() { m_alive++; }
+	void	gone() { m_alive--; }
+	int		alive() const { return (m_alive.load()); }
 
 private:
 	QMutex				m_lock;
 	QList<unsigned int>	m_dead;
 	std::atomic<bool>	m_has_failed{false};
+	std::atomic<int>	m_alive{0};
 };
 
 /* one frame's texture, made on the render thread when QML first draws it;

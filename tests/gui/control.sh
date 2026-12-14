@@ -65,6 +65,8 @@ diff=$(differ "$HSWAY_DIR/a.png" "$HSWAY_DIR/b.png")
 wait $spid
 # the silent client cost the window nothing: it still takes commands
 "$GRIDVIEW" quit || { echo "FAIL: B9 quit after the silent client"; fail=1; }
+# cli B11: nothing listens once quit has returned
+[ -S "$sock" ] && { echo "FAIL: cli B11 the socket outlived quit"; fail=1; }
 stopped || { echo "FAIL: B9 quit"; fail=1; }
 
 # B10: quit right behind toggle, while the open is still reading sway and

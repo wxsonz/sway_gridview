@@ -9,6 +9,7 @@
 #include <QQmlEngine>
 #include <QQuickView>
 #include <QSocketNotifier>
+#include <QSurfaceFormat>
 #include <QVariantMap>
 
 #include <LayerShellQt/Window>
@@ -38,7 +39,8 @@ int	main(int argc, char **argv)
 	if (!read_flags(argc, argv, &settings))
 	{
 		std::fputs("usage: gridview-window [--columns N] [--rows N] "
-			"[--count N] [--animation-ms N] [--allowed-output NAME]\n", stderr);
+			"[--count N] [--animation-ms N] [--allowed-output NAME]\n"
+			"       [--window-opacity APP=PERCENT]...\n", stderr);
 		return (EXIT_USAGE);
 	}
 	/* 2. Wayland (layer shell needs it), and the control socket: one window
@@ -61,8 +63,17 @@ int	main(int argc, char **argv)
 
 	view.engine()->addImageProvider("thumb", thumbs);
 	view.engine()->addImageProvider("icon", new IconProvider());
-	view.setColor(Qt::black);
+	/* clear, so the output's wallpaper shows through (B18) */
+	QSurfaceFormat	format = view.format();
+
+	format.setAlphaBufferSize(8);
+	view.setFormat(format);
+	view.setColor(Qt::transparent);
 	view.setResizeMode(QQuickView::SizeRootObjectToView);
+	/* hidden, the scene graph and its textures go (about half the video
+	** memory); the GL context stays, as making it again costs an open
+	** some 60 ms (B19) */
+	view.setPersistentSceneGraph(false);
 	view.setInitialProperties(QVariantMap{
 		{"grid", QVariant::fromValue(static_cast<QObject *>(&bridge))}});
 	view.setSource(QUrl("qrc:/gridview/Main.qml"));

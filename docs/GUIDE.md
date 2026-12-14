@@ -52,6 +52,20 @@ toggle` starts it if it isn't. Flags, given to both:
 | `--count N` | columns x rows | how many workspaces it shows |
 | `--allowed-output NAME` | any | open the grid only on this output |
 | `--animation-ms N` | 200 | zoom time; 0 for none |
+| `--window-opacity APP=PERCENT` | 100 | how see-through an app draws itself, e.g. `com.mitchellh.ghostty=95` for ghostty's `background-opacity = 0.95`; give it once per app |
+
+sway copies every window onto black, so a see-through window (a terminal
+with a translucent background) would show solid in the grid and the slide.
+`--window-opacity` tells gridview how see-through that app is, and the
+grid draws its windows so again: the app's id is sway's `app_id`
+(`swaymsg -t get_tree`), or an Xwayland window's class. A whole window is
+made that see-through, its text too, so keep it at the app's own value.
+
+The grid and the slide are see-through: your wallpaper shows behind them,
+live if it moves (a video, an animated background on the layer-shell
+background layer). While either is up, sway shows an empty workspace named
+`gridview` under it, so your bar may show that name for a moment; a window
+that opens meanwhile comes back with you.
 
 `gridview where` prints `row R col C` of the current workspace, for a status
 bar. After every switch `gridview` sends `SIGUSR1` to a process named

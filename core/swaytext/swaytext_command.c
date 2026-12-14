@@ -1,5 +1,5 @@
-/* core/swaytext/swaytext_command.c: the commands the grid sends sway, the
-** check of sway's answer, and the config text of get_config.
+/* core/swaytext/swaytext_command.c: the commands the grid sends sway, and
+** the check of sway's answer.
 ** core/swaytext/CONTRACT.md */
 #include "core/swaytext/swaytext.h"
 
@@ -8,6 +8,7 @@
 #include <string.h>
 
 static t_err	put(char *out, size_t cap, int written);
+static t_err	put_quoted(const char *name, char *out, size_t cap);
 
 t_err	swaytext_switch(int32_t workspace, char *out, size_t cap)
 {
@@ -79,6 +80,41 @@ t_err	swaytext_move_tile(const t_tree *tree, int32_t from, int32_t to,
 	return (moved > 0 ? ERR_OK : ERR_NOT_FOUND);
 }
 
+/* the hidden workspace, unless sway shows it already (with
+** workspace_auto_back_and_forth, going there again would leave it) */
+t_err	swaytext_hide(const char *current, char *out, size_t cap)
+{
+	if (cap > 0)
+		out[0] = '\0';
+	if (strcmp(current, SWAYTEXT_HIDDEN) == 0)
+		return (ERR_NOT_FOUND);
+	return (put(out, cap, snprintf(out, cap, "workspace "
+				SWAYTEXT_HIDDEN)));
+}
+
+/* off the hidden workspace to workspace (a number), or with 0 to the one
+** called name; a window that opened on the hidden one meanwhile comes
+** along. sway runs the switch even when the move finds nothing */
+t_err	swaytext_reveal(int32_t workspace, const char *name, char *out,
+			size_t cap)
+{
+	char	target[GV_NAME_CAP * 2 + 16];
+	t_err	err;
+
+	/* 1. where to: by number, or by the name, quoted */
+	if (workspace > 0)
+		err = put(target, sizeof(target), snprintf(target, sizeof(target),
+					"number %" PRId32, workspace));
+	else
+		err = put_quoted(name, target, sizeof(target));
+	if (err != ERR_OK)
+		return (err);
+	/* 2. the stray windows there, then sway there too */
+	return (put(out, cap, snprintf(out, cap, "[workspace=\"^" SWAYTEXT_HIDDEN
+				"$\"] move container to workspace %s; workspace %s", target,
+				target)));
+}
+
 /* RUN_COMMAND answers one {"success": bool, ...} per command */
 t_err	swaytext_reply(t_json *json)
 {
@@ -105,23 +141,6 @@ t_err	swaytext_reply(t_json *json)
 	return (ERR_OK);
 }
 
-t_err	swaytext_config(t_json *json, char *out, size_t cap)
-{
-	t_json_err	err;
-
-	err = json_parse(json);
-	if (err == JSON_FULL)
-		return (ERR_NO_SPACE);
-	if (err != JSON_OK)
-		return (ERR_BAD_INPUT);
-	err = json_string(json, json_get(json, 0, "config"), out, cap);
-	if (err == JSON_FULL)
-		return (ERR_NO_SPACE);
-	if (err != JSON_OK)
-		return (ERR_BAD_INPUT);
-	return (ERR_OK);
-}
-
 static t_err	put(char *out, size_t cap, int written)
 {
 	if (written < 0 || (size_t)written >= cap)
@@ -130,5 +149,29 @@ static t_err	put(char *out, size_t cap, int written)
 			out[0] = '\0';
 		return (ERR_NO_SPACE);
 	}
+	return (ERR_OK);
+}
+
+/* name in double quotes, its quotes and backslashes escaped, as sway's
+** command parser reads them */
+static t_err	put_quoted(const char *name, char *out, size_t cap)
+{
+	size_t	used;
+	size_t	i;
+
+	used = 0;
+	if (cap < 3)
+		return (ERR_NO_SPACE);
+	out[used++] = '"';
+	for (i = 0; name[i] != '\0'; i++)
+	{
+		if (used + 4 > cap)
+			return (ERR_NO_SPACE);
+		if (name[i] == '"' || name[i] == '\\')
+			out[used++] = '\\';
+		out[used++] = name[i];
+	}
+	out[used++] = '"';
+	out[used] = '\0';
 	return (ERR_OK);
 }

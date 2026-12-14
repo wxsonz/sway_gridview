@@ -34,6 +34,7 @@ public:
 	void			set_some(const QHash<qint64, Thumb> &thumbs);
 	QList<qint64>	keep(const QSet<qint64> &ids);
 	bool			gpu_failed() const;
+	int				gpu_textures() const;
 
 private:
 	QMutex							m_lock;

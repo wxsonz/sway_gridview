@@ -16,9 +16,13 @@ Only the `t_settings` the caller passes in.
   `ERR_BAD_INPUT` when `count` is more than that
 - `settings_allows(&s, output) -> bool`: may the grid open while `output`
   has focus
+- `settings_opacity(&s, app_id) -> int32_t`: how opaque that app draws
+  itself, in percent; 100 when no `--window-opacity` names it
 - Flags: `--columns N` (1-9), `--rows N` (1-9), `--count N` (1-81),
   `--animation-ms N` (0-5000; 0 = no animation), `--allowed-output NAME`
-  (empty = any)
+  (empty = any), `--window-opacity APP=PERCENT` (1-100; given again for
+  another app, up to `GV_OPACITY_CAP` apps; `APP` is sway's `app_id`, or
+  an Xwayland window's class)
 
 ## Uses
 `core/types.h`.
@@ -35,3 +39,9 @@ Only the `t_settings` the caller passes in.
 - **B6** When `allowed_output` is empty, every output is allowed; else only
   that name.
 - **B7** When an output name is longer than `GV_NAME_CAP - 1`, then -1.
+- **B8** `--window-opacity a.b=95` makes `settings_opacity(&s, "a.b")` 95
+  and any other app 100; the same app again replaces its percent; an app
+  id with `=` in it splits at the last one.
+- **B9** `--window-opacity` without `=`, with an empty app, a percent out
+  of 1-100, an app id too long, or a new app past `GV_OPACITY_CAP`: -1, and
+  nothing changes.

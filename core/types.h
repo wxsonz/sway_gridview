@@ -30,6 +30,8 @@ typedef enum e_err
 # define GV_TITLE_CAP 128
 # define GV_TOPLEVEL_ID_CAP 64
 # define GV_PATH_CAP 1024
+/* apps given a --window-opacity */
+# define GV_OPACITY_CAP 16
 
 /* a rectangle in layout pixels (sway's logical coordinates) */
 typedef struct s_rect
@@ -47,6 +49,7 @@ typedef struct s_output
 	t_rect	area;
 	bool	is_focused;
 	int32_t	current_workspace;
+	char	current_name[GV_NAME_CAP];
 }	t_output;
 
 typedef struct s_window
@@ -78,34 +81,24 @@ typedef struct s_tree
 	int32_t		focused_workspace;
 }	t_tree;
 
-/* how swaybg draws an image (sway's "output <name> bg <file> <mode>") */
-typedef enum e_bg_mode
+/* how opaque an app draws itself (a terminal's translucent background):
+** sway's copies of its windows are always opaque, over black */
+typedef struct s_app_opacity
 {
-	BG_SOLID_COLOR,
-	BG_FILL,
-	BG_FIT,
-	BG_STRETCH,
-	BG_CENTER,
-	BG_TILE,
-	BG_MODE_COUNT
-}	t_bg_mode;
-
-/* an output's background; path is empty for a plain colour */
-typedef struct s_background
-{
-	uint32_t	colour_rgb;
-	t_bg_mode	mode;
-	char		path[GV_PATH_CAP];
-}	t_background;
+	char	app_id[GV_NAME_CAP];
+	int32_t	percent;
+}	t_app_opacity;
 
 /* how the grid is set up: the window's and the command's flags */
 typedef struct s_settings
 {
-	int32_t	columns;
-	int32_t	rows;
-	int32_t	count;
-	int32_t	animation_ms;
-	char	allowed_output[GV_NAME_CAP];
+	int32_t			columns;
+	int32_t			rows;
+	int32_t			count;
+	int32_t			animation_ms;
+	char			allowed_output[GV_NAME_CAP];
+	t_app_opacity	opacities[GV_OPACITY_CAP];
+	int32_t			opacity_count;
 }	t_settings;
 
 #endif

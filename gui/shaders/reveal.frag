@@ -16,6 +16,7 @@ layout(std140, binding = 0) uniform buf {
     float pixel;    // dither dot size, px
     float hasFrame; // 1: the source; 0: a plain card of colour card
     vec4 card;
+    float windowOpacity; // how opaque the app draws itself (seethrough.frag)
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -54,5 +55,5 @@ void main()
     c.rgb = min(c.rgb * exp2(STOPS * over), vec3(c.a));
     c.rgb = c.rgb + (vec3(c.a) - c.rgb) * WASH * over * over;
 
-    fragColor = c * qt_Opacity;
+    fragColor = vec4(c.rgb, c.a * windowOpacity) * qt_Opacity;
 }

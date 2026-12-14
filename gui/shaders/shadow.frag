@@ -14,6 +14,7 @@ layout(std140, binding = 0) uniform buf {
     float corner;   // its corner radius, px
     float blur;     // how far the shadow fades out, px
     float strength; // alpha under the box
+    vec4 hole;      // none here (x, y, w, h, px): a see-through window
 };
 
 float roundedBox(vec2 p, vec2 halfSize, float r)
@@ -30,5 +31,9 @@ void main()
     // 1 inside, easing to 0 over `blur` outside: smoothstep reads like a
     // gaussian's tail at this size
     float a = 1.0 - smoothstep(-0.5 * blur, blur, d);
+    if (p.x >= hole.x && p.x < hole.x + hole.z && p.y >= hole.y
+        && p.y < hole.y + hole.w) {
+        a = 0.0;
+    }
     fragColor = vec4(0.0, 0.0, 0.0, strength * a * a) * qt_Opacity;
 }

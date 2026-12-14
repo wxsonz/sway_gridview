@@ -126,12 +126,21 @@ Item {
     Behavior on height { enabled: thumb.layoutAnimating && !thumb.gliding; NumberAnimation { duration: thumb.layoutDuration; easing.type: Easing.OutCubic } }
     Behavior on opacity { enabled: thumb.layoutAnimating; NumberAnimation { duration: thumb.layoutDuration } }
 
-    // soft in the grid, deeper while lifted; none on the real desktop
+    // how opaque the app draws itself (core/settings' --window-opacity):
+    // sway's copy is opaque, over black, so seethrough.frag draws it
+    // see-through again; the software renderer can't run it
+    readonly property real windowOpacity: modelData.opacity ?? 1
+    readonly property bool seeThrough: windowOpacity < 1
+        && GraphicsInfo.api !== GraphicsInfo.Software
+
+    // soft in the grid, deeper while lifted; none on the real desktop; none
+    // under a see-through window, where it would show through
     SoftShadow {
         area: Qt.rect(0, thumb.lifted ? 6 : 3, thumb.width, thumb.height)
         corner: 4
         blur: thumb.lifted ? 24 : 12
         strength: thumb.lifted ? 0.6 : 0.45
+        holeArea: thumb.seeThrough ? Qt.rect(0, 0, thumb.width, thumb.height) : Qt.rect(0, 0, 0, 0)
         opacity: thumb.progress * thumb.revealMix
         Behavior on blur { NumberAnimation { duration: 150 } }
     }
@@ -151,12 +160,21 @@ Item {
         smooth: true
         mipmap: true
         cache: false
-        visible: !thumb.revealing
+        visible: !thumb.revealing && !thumb.seeThrough
         onStatusChanged: {
             if (status === Image.Ready) {
                 thumb.startReveal();
             }
         }
+    }
+
+    // the frame of a see-through window (gui/shaders/seethrough.frag)
+    ShaderEffect {
+        anchors.fill: parent
+        visible: thumb.seeThrough && !thumb.revealing && frame.status === Image.Ready
+        readonly property var source: frame
+        readonly property real windowOpacity: thumb.windowOpacity
+        fragmentShader: "seethrough.frag.qsb"
     }
 
     // the first frame coming in (gui/shaders/reveal.frag)
@@ -171,6 +189,7 @@ Item {
         readonly property real hasFrame: frame.status === Image.Ready ? 1 : 0
         readonly property color card: cardFace.color
         readonly property var source: frame
+        readonly property real windowOpacity: thumb.seeThrough ? thumb.windowOpacity : 1
         fragmentShader: "reveal.frag.qsb"
     }
 

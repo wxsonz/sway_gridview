@@ -14,9 +14,12 @@
 
 #define CLI_START_TRIES 150
 #define CLI_START_WAIT_NS 20000000L
+/* quit: 3 s for the window to stop listening */
+#define CLI_QUIT_TRIES 150
 #define CLI_ARG_CAP 16
 
 static void	window_path(char *out, size_t cap);
+static int	wait_gone(void);
 
 int	cli_daemon(const char *command, int argc, const char *const *argv)
 {
@@ -25,8 +28,10 @@ int	cli_daemon(const char *command, int argc, const char *const *argv)
 	t_err		err;
 	int			i;
 
-	/* 1. a running window gets the line */
+	/* 1. a running window gets the line; quit waits for it to go (B11) */
 	err = ctl_send(command);
+	if (err == ERR_OK && strcmp(command, "quit") == 0)
+		return (wait_gone());
 	if (err != ERR_NO_DAEMON || strcmp(command, "close") == 0
 		|| strcmp(command, "quit") == 0)
 		return (err == ERR_NO_DAEMON ? CLI_OK : cli_exit_code(err));
@@ -86,4 +91,26 @@ static void	window_path(char *out, size_t cap)
 	if ((size_t)snprintf(out, cap, "%s/gridview-window", self) >= cap
 		|| access(out, X_OK) != 0)
 		snprintf(out, cap, "gridview-window");
+}
+
+/* the window told to quit ends a moment later (it sends sway back off
+** its hidden workspace first): until then a new line would reach it as
+** it goes, and be lost */
+static int	wait_gone(void)
+{
+	int	i;
+
+	for (i = 0; i < CLI_QUIT_TRIES; i++)
+	{
+		struct timespec	wait;
+
+		if (!ctl_is_listening())
+			return (CLI_OK);
+		wait.tv_sec = 0;
+		wait.tv_nsec = CLI_START_WAIT_NS;
+		nanosleep(&wait, NULL);
+	}
+	fprintf(stderr, "gridview: the window was told to quit but still "
+		"listens\n");
+	return (CLI_FAILED);
 }

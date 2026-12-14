@@ -159,10 +159,12 @@ QSGTexture	*GpuTextureFactory::createTexture(QQuickWindow *window) const
 			QSize(crop.w, crop.h), options);
 	textures = m_textures;
 	ours = tex[1];
+	textures->made();
 	QObject::connect(texture, &QObject::destroyed, [textures, ours]()
 		{
 			QOpenGLContext	*now;
 
+			textures->gone();
 			now = QOpenGLContext::currentContext();
 			if (now != nullptr)
 				now->functions()->glDeleteTextures(1, &ours);
