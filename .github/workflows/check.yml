@@ -27,7 +27,8 @@ jobs:
     steps:
       # sway, foot, grim, imagemagick: the headless sway the tests start
       # (tests/lib/hsway.sh) and the screenshots the window test compares;
-      # socat: the silent control client of tests/gui/control.sh;
+      # socat: the silent control client of tests/gui/control.sh; jq: the gui
+      # tests read the sway tree with it (seethrough, slide, gpu);
       # ttf-dejavu: foot needs a font; qt6-wayland: the window is a Wayland
       # client there; mesa, libdrm, libglvnd: GBM, the fourcc header and EGL
       # for the GPU frames (decisions/005)
@@ -36,7 +37,7 @@ jobs:
           pacman -Syu --noconfirm --needed git gcc clang make cmake pkgconf
           wayland wayland-protocols qt6-declarative qt6-shadertools qt6-wayland layer-shell-qt
           mesa libdrm libglvnd
-          sway swaybg foot grim imagemagick socat ttf-dejavu procps-ng
+          sway swaybg foot grim imagemagick socat jq ttf-dejavu procps-ng
       - uses: actions/checkout@v5
       # the checkout belongs to another user than the container's root
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
